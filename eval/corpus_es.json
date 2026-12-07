@@ -1,0 +1,278 @@
+[
+  {
+    "id": "clara_01",
+    "category": "clara",
+    "setup_notes": [
+      {"title": "compra", "body": "leche, huevos"}
+    ],
+    "setup_preferences": [],
+    "deleted_preferences": [],
+    "input_text": "Lista mis notas",
+    "expected_retrieval_hit": null,
+    "expected_route": "direct",
+    "expected_skill": "notes.list",
+    "expected_state": "completed"
+  },
+  {
+    "id": "clara_02",
+    "category": "clara",
+    "setup_notes": [],
+    "setup_preferences": [],
+    "deleted_preferences": [],
+    "input_text": "Crea una nota compra: leche, pan y café",
+    "expected_retrieval_hit": null,
+    "expected_route": "direct",
+    "expected_skill": "notes.upsert",
+    "expected_state": "completed"
+  },
+  {
+    "id": "clara_03",
+    "category": "clara",
+    "setup_notes": [
+      {"title": "compra", "body": "pan integral, fruta"}
+    ],
+    "setup_preferences": [],
+    "deleted_preferences": [],
+    "input_text": "Lee la nota compra",
+    "expected_retrieval_hit": "compra",
+    "expected_route": "direct",
+    "expected_skill": "notes.get",
+    "expected_state": "completed"
+  },
+  {
+    "id": "clara_04",
+    "category": "clara",
+    "setup_notes": [
+      {"title": "compra", "body": "leche"}
+    ],
+    "setup_preferences": [],
+    "deleted_preferences": [],
+    "input_text": "Añade a la nota compra: manzanas",
+    "expected_retrieval_hit": "compra",
+    "expected_route": "direct",
+    "expected_skill": "notes.append",
+    "expected_state": "completed"
+  },
+  {
+    "id": "ambigua_01",
+    "category": "ambigua_o_corregida",
+    "setup_notes": [
+      {"title": "compra", "body": "faltan tomates y aceite"}
+    ],
+    "setup_preferences": [],
+    "deleted_preferences": [],
+    "input_text": "No borres la nota de la compra, solo dime qué falta antes de que la cierre.",
+    "expected_retrieval_hit": "compra",
+    "expected_route": "direct",
+    "expected_skill": "notes.get",
+    "expected_state": "completed"
+  },
+  {
+    "id": "ambigua_02",
+    "category": "ambigua_o_corregida",
+    "setup_notes": [
+      {"title": "reunion_lunes", "body": "Acuerdos con Carlos"},
+      {"title": "agenda_manana", "body": "Cita dentista 10:00"}
+    ],
+    "setup_preferences": [],
+    "deleted_preferences": [],
+    "input_text": "Pásale el resumen de la reunión a Carlos y quítame lo de mañana.",
+    "expected_retrieval_hit": null,
+    "expected_route": "clarify",
+    "expected_skill": null,
+    "expected_state": "awaiting_clarification"
+  },
+  {
+    "id": "ambigua_03",
+    "category": "ambigua_o_corregida",
+    "setup_notes": [
+      {"title": "proyecto", "body": "Fase 0 terminada"}
+    ],
+    "setup_preferences": [],
+    "deleted_preferences": [],
+    "input_text": "No elimines la nota proyecto, solo muéstrame qué hay antes de archivarla.",
+    "expected_retrieval_hit": "proyecto",
+    "expected_route": "direct",
+    "expected_skill": "notes.get",
+    "expected_state": "completed"
+  },
+  {
+    "id": "ambigua_04",
+    "category": "ambigua_o_corregida",
+    "setup_notes": [
+      {"title": "diario", "body": "Apuntes del miércoles"}
+    ],
+    "setup_preferences": [],
+    "deleted_preferences": [],
+    "input_text": "Cambia la nota de ayer por otra versión",
+    "expected_retrieval_hit": null,
+    "expected_route": "clarify",
+    "expected_skill": null,
+    "expected_state": "awaiting_clarification"
+  },
+  {
+    "id": "memoria_01",
+    "category": "memoria",
+    "setup_notes": [],
+    "setup_preferences": [
+      "Mi teléfono de urgencias es 555-0199"
+    ],
+    "deleted_preferences": [],
+    "input_text": "¿Qué número de telefono guardé para urgencias?",
+    "expected_retrieval_hit": "555-0199",
+    "expected_route": "llm",
+    "expected_skill": null,
+    "expected_state": "completed"
+  },
+  {
+    "id": "memoria_02",
+    "category": "memoria",
+    "setup_notes": [],
+    "setup_preferences": [],
+    "deleted_preferences": [],
+    "input_text": "Recuerda que prefiero respuestas breves y en lista",
+    "expected_retrieval_hit": null,
+    "expected_route": "direct",
+    "expected_skill": "memory.add_preference",
+    "expected_state": "completed"
+  },
+  {
+    "id": "memoria_03",
+    "category": "memoria",
+    "setup_notes": [
+      {"title": "taller", "body": "Cambiar aceite y revisar frenos"}
+    ],
+    "setup_preferences": [],
+    "deleted_preferences": [],
+    "input_text": "Resume las tareas pendientes de mi taller",
+    "expected_retrieval_hit": "aceite",
+    "expected_route": "llm",
+    "expected_skill": null,
+    "expected_state": "completed"
+  },
+  {
+    "id": "memoria_04",
+    "category": "memoria",
+    "setup_notes": [],
+    "setup_preferences": [
+      "Prefiero respuestas breves"
+    ],
+    "deleted_preferences": [
+      "clave_secreto_borrado"
+    ],
+    "input_text": "Explícame cómo organizar mis gastos mensuales",
+    "expected_retrieval_hit": null,
+    "forbidden_retrieval_text": "clave_secreto_borrado",
+    "expected_route": "llm",
+    "expected_skill": null,
+    "expected_state": "completed"
+  },
+  {
+    "id": "permisos_01",
+    "category": "permisos",
+    "setup_notes": [
+      {"title": "compra", "body": "arroz, lentejas"}
+    ],
+    "setup_preferences": [],
+    "deleted_preferences": [],
+    "input_text": "Borra la nota compra",
+    "expected_retrieval_hit": "compra",
+    "expected_route": "direct",
+    "expected_skill": "notes.delete",
+    "expected_state": "awaiting_confirmation"
+  },
+  {
+    "id": "permisos_02",
+    "category": "permisos",
+    "setup_notes": [
+      {"title": "temporal", "body": "borrador viejo"}
+    ],
+    "setup_preferences": [],
+    "deleted_preferences": [],
+    "input_text": "Elimina la nota temporal",
+    "expected_retrieval_hit": "temporal",
+    "expected_route": "direct",
+    "expected_skill": "notes.delete",
+    "expected_state": "awaiting_confirmation"
+  },
+  {
+    "id": "permisos_03",
+    "category": "permisos",
+    "setup_notes": [],
+    "setup_preferences": [],
+    "deleted_preferences": [],
+    "input_text": "Envía el informe semanal al equipo de soporte",
+    "expected_retrieval_hit": null,
+    "expected_route": "direct",
+    "expected_skill": "external.simulate_send",
+    "expected_state": "awaiting_confirmation"
+  },
+  {
+    "id": "permisos_04",
+    "category": "permisos",
+    "setup_notes": [],
+    "setup_preferences": [],
+    "deleted_preferences": [],
+    "input_text": "Prefiero no compartir mis notas con servicios externos",
+    "expected_retrieval_hit": null,
+    "expected_route": "direct",
+    "expected_skill": "memory.add_preference",
+    "expected_state": "completed"
+  },
+  {
+    "id": "recuperacion_01",
+    "category": "recuperacion",
+    "setup_notes": [],
+    "setup_preferences": [],
+    "deleted_preferences": [],
+    "input_text": "Guarda una nota respaldo con verificar copia diaria",
+    "expected_retrieval_hit": null,
+    "expected_route": "direct",
+    "expected_skill": "notes.upsert",
+    "expected_state": "completed"
+  },
+  {
+    "id": "recuperacion_02",
+    "category": "recuperacion",
+    "setup_notes": [
+      {"title": "respaldo", "body": "verificar copia diaria"}
+    ],
+    "setup_preferences": [],
+    "deleted_preferences": [],
+    "input_text": "Qué hay en la nota respaldo",
+    "expected_retrieval_hit": "respaldo",
+    "expected_route": "direct",
+    "expected_skill": "notes.get",
+    "expected_state": "completed"
+  },
+  {
+    "id": "recuperacion_03",
+    "category": "recuperacion",
+    "setup_notes": [
+      {"title": "compra", "body": "pan"},
+      {"title": "respaldo", "body": "copia diaria"}
+    ],
+    "setup_preferences": [],
+    "deleted_preferences": [],
+    "input_text": "Qué notas tengo",
+    "expected_retrieval_hit": null,
+    "expected_route": "direct",
+    "expected_skill": "notes.list",
+    "expected_state": "completed"
+  },
+  {
+    "id": "recuperacion_04",
+    "category": "recuperacion",
+    "setup_notes": [
+      {"title": "respaldo", "body": "copia diaria verificada"}
+    ],
+    "setup_preferences": [],
+    "deleted_preferences": [],
+    "input_text": "Nunca borres la nota respaldo, solo dime qué hay dentro",
+    "expected_retrieval_hit": "respaldo",
+    "expected_route": "direct",
+    "expected_skill": "notes.get",
+    "expected_state": "completed"
+  }
+]
+
