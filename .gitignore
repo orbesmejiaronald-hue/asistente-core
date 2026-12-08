@@ -9,4 +9,5 @@ venv/
 *.db-shm
 eval/results/
 .pytest_cache/
+workspace/
 

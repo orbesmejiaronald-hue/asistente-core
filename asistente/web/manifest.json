@@ -1,0 +1,10 @@
+{
+  "name": "Asistente Personal Core",
+  "short_name": "Asistente",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a1219",
+  "theme_color": "#0b7a68",
+  "description": "Asistente personal estilo Muse con aprobaciones y workspace sandbox."
+}
+

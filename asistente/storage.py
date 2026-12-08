@@ -883,6 +883,58 @@ class Storage:
             )
             return run_dict
 
+    def list_recent_runs(self, user_id: str, limit: int = 25) -> list[dict[str, Any]]:
+        """Devuelve los últimos runs del usuario en orden cronológico (antiguo → reciente)."""
+        safe_limit = max(1, min(limit, 100))
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT run_id, input_text, state, result_text, created_at
+                FROM runs
+                WHERE user_id = ?
+                ORDER BY created_at DESC, rowid DESC
+                LIMIT ?
+                """,
+                (user_id, safe_limit),
+            ).fetchall()
+            items: list[dict[str, Any]] = []
+            for r in reversed(rows):
+                run_id = str(r["run_id"])
+                ev_rows = self._conn.execute(
+                    """
+                    SELECT event_type, payload_json
+                    FROM run_events
+                    WHERE run_id = ? AND event_type IN ('step_completed', 'run_completed')
+                    ORDER BY event_seq ASC
+                    """,
+                    (run_id,),
+                ).fetchall()
+                download_url: str | None = None
+                model_used: str | None = None
+                for ev in ev_rows:
+                    payload = json.loads(ev["payload_json"])
+                    if ev["event_type"] == "step_completed":
+                        dl = (payload.get("receipt") or {}).get("download_url")
+                        if dl:
+                            download_url = str(dl)
+                    elif ev["event_type"] == "run_completed":
+                        if payload.get("model"):
+                            model_used = str(payload["model"])
+                        if payload.get("download_url"):
+                            download_url = str(payload["download_url"])
+                items.append(
+                    {
+                        "run_id": run_id,
+                        "input_text": str(r["input_text"]),
+                        "state": str(r["state"]),
+                        "result_text": str(r["result_text"] or ""),
+                        "created_at": str(r["created_at"]),
+                        "model": model_used,
+                        "download_url": download_url,
+                    }
+                )
+            return items
+
     def add_preference(
         self,
         user_id: str,

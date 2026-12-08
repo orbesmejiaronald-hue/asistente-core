@@ -243,6 +243,185 @@ def route_request(
                 reason="direct_add_preference",
             )
 
+    # 3g. Documentos Word (.docx) en workspace/docs/
+    m_docx_content = re.match(
+        r"^(?:crea|crear|genera|generar|haz|hazme)\s+(?:un\s+)?(?:archivo\s+de\s+|documento\s+(?:de\s+)?)?word(?:\s+llamado)?\s+([^\s:]+?)\s*(?::|\bcon(?:\s+el\s+contenido)?\s*:?)\s*(.+)$",
+        raw.strip(),
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if m_docx_content:
+        path = m_docx_content.group(1).strip("\"'.,;:¿?¡!")
+        body = m_docx_content.group(2).strip()
+        if path and body:
+            title = path.rsplit("/", 1)[-1].removesuffix(".docx").replace("_", " ").strip().title() or "Documento"
+            return RouteDecision(
+                route="direct",
+                skill="docs.create_docx",
+                params={"path": path, "title": title, "body": body},
+                effect_class="write_local",
+                reason="direct_docs_create_docx",
+            )
+
+    m_docx_topic = re.match(
+        r"^(?:crea|crear|genera|generar|haz|hazme)\s+(?:un\s+)?(?:archivo\s+de\s+|documento\s+(?:de\s+)?)?word(?:\s+llamado\s+([^\s]+))?\s+sobre\s+(.+?)\s*[?.!]*$",
+        raw.strip(),
+        flags=re.IGNORECASE,
+    )
+    if m_docx_topic:
+        custom_name = (m_docx_topic.group(1) or "").strip("\"'.,;:¿?¡!")
+        topic = m_docx_topic.group(2).strip()
+        if topic:
+            slug = re.sub(r"[^a-z0-9]+", "_", _norm(topic)).strip("_")[:36] or "documento"
+            path = custom_name or f"docs/{slug}.docx"
+            return RouteDecision(
+                route="direct",
+                skill="docs.create_docx",
+                params={"path": path, "title": topic[:80], "topic": topic},
+                effect_class="write_local",
+                reason="direct_docs_create_docx_topic",
+            )
+
+    # 3g2. Acciones de Workspace Sandbox desde el chat (archivos)
+    if re.match(
+        r"^(?:lista|ver|muestra|muestrame|dime|que\s+hay)\s+(?:en\s+)?(?:todos\s+)?(?:los\s+)?(?:archivos(?:\s+del\s+(?:workspace|sandbox))?|workspace|sandbox)\b|^que\s+archivos\s+(?:tengo|hay)(?:\s+en\s+(?:el\s+)?(?:workspace|sandbox))?\b",
+        norm,
+    ):
+        return RouteDecision(
+            route="direct",
+            skill="workspace.list",
+            params={},
+            effect_class="read",
+            reason="direct_workspace_list",
+        )
+
+    m_ws_read = re.match(
+        r"^[¿¡\s]*(?:lee|leer|muestra|mu[eé]strame|abre|ver|qu[eé]\s+hay\s+en)\s+(?:el\s+)?archivo\s+([^\s]+)\s*[?.!]*$",
+        raw.strip(),
+        flags=re.IGNORECASE,
+    )
+    if m_ws_read:
+        path = m_ws_read.group(1).strip("\"'.,;:¿?¡!")
+        if path:
+            return RouteDecision(
+                route="direct",
+                skill="workspace.read",
+                params={"path": path},
+                effect_class="read",
+                reason="direct_workspace_read",
+            )
+
+    m_ws_write = re.match(
+        r"^(?:crea|crear|guarda|guardar|escribe|escribir)\s+(?:un\s+|el\s+|en\s+el\s+)?archivo\s+([^\s:]+?)\s*(?::|\bcon(?:\s+el\s+contenido)?\s*:?)\s*(.+)$",
+        raw.strip(),
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if m_ws_write:
+        path = m_ws_write.group(1).strip("\"'.,;:¿?¡!")
+        content = m_ws_write.group(2).strip()
+        if path and content:
+            return RouteDecision(
+                route="direct",
+                skill="workspace.write",
+                params={"path": path, "content": content},
+                effect_class="write_local",
+                reason="direct_workspace_write",
+            )
+
+    if not has_negated_delete:
+        m_ws_del = re.match(
+            r"^(?:borra|borrar|elimina|eliminar)\s+(?:el\s+)?archivo\s+([^\s]+)\s*[?.!]*$",
+            raw.strip(),
+            flags=re.IGNORECASE,
+        )
+        if m_ws_del:
+            path = m_ws_del.group(1).strip("\"'.,;:¿?¡!")
+            if path:
+                return RouteDecision(
+                    route="direct",
+                    skill="workspace.delete",
+                    params={"path": path},
+                    effect_class="destructive_local",
+                    reason="direct_workspace_delete_requires_confirmation",
+                )
+
+    # 3h. Skills (manuales SKILL.md en workspace/skills/)
+    if re.match(
+        r"^(?:lista|ver|muestra|muestrame|dime)\s+(?:todos\s+)?(?:mis\s+|los\s+)?skills\b|^que\s+skills\s+(?:tengo|hay)\b",
+        norm,
+    ):
+        return RouteDecision(
+            route="direct",
+            skill="skills.list",
+            params={},
+            effect_class="read",
+            reason="direct_skills_list",
+        )
+
+    m_skill_read = re.match(
+        r"^[¿¡\s]*(?:lee|leer|muestra|mu[eé]strame|abre|ver)\s+(?:el\s+)?skill\s+([A-Za-z0-9_.-]+)\s*[?.!]*$",
+        raw.strip(),
+        flags=re.IGNORECASE,
+    )
+    if m_skill_read:
+        return RouteDecision(
+            route="direct",
+            skill="skills.read",
+            params={"name": m_skill_read.group(1)},
+            effect_class="read",
+            reason="direct_skills_read",
+        )
+
+    # 3i. Navegador Modo 2: leer o resumir una página URL pública
+    m_web_read = re.match(
+        r"^[¿¡\s]*(?:(resume|resumir|resumen\s+de)|(?:lee|leer|abre|abrir|muestra|mu[eé]strame|ver))(?:\s+(?:la\s+p[aá]gina|la\s+url|el\s+enlace|la\s+web))?\s+(https?://\S+)\s*[?.!]*$",
+        raw.strip(),
+        flags=re.IGNORECASE,
+    )
+    if m_web_read:
+        summarize = bool(m_web_read.group(1))
+        url = m_web_read.group(2).rstrip(").,;!?\"'")
+        return RouteDecision(
+            route="direct",
+            skill="web.read",
+            params={"url": url, "summarize": summarize},
+            effect_class="read",
+            reason="direct_web_read",
+        )
+
+    # 3j. Navegador Modo 1: buscar en la web
+    m_web_search = re.match(
+        r"^[¿¡\s]*(?:busca|buscar|investiga|investigar|consulta|consultar)\s+(?:en\s+(?:internet|la\s+web)|en\s+web)\s+(.+?)\s*[?.!]*$",
+        raw.strip(),
+        flags=re.IGNORECASE,
+    )
+    if m_web_search:
+        query = m_web_search.group(1).strip()
+        if query:
+            return RouteDecision(
+                route="direct",
+                skill="web.search",
+                params={"query": query},
+                effect_class="read",
+                reason="direct_web_search",
+            )
+
+    # 3k. Terminal Linux en sandbox (siempre exige aprobación)
+    m_exec = re.match(
+        r"^(?:ejecuta|ejecutar|corre|correr)\s+(?:el\s+comando|en\s+(?:la\s+)?terminal|en\s+bash)\s+(.+)$",
+        raw.strip(),
+        flags=re.IGNORECASE,
+    )
+    if m_exec:
+        cmd = m_exec.group(1).strip()
+        if cmd:
+            return RouteDecision(
+                route="direct",
+                skill="sandbox.exec",
+                params={"command": cmd},
+                effect_class="destructive_local",
+                reason="direct_sandbox_exec_requires_confirmation",
+            )
+
     # 4. Envío externo claro sin ambigüedad (para ejercicios de permiso / reconciliación)
     if has_external_send and not has_vague_target:
         return RouteDecision(

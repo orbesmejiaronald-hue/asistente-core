@@ -12,12 +12,20 @@ class Settings:
     """Parámetros de ejecución para el núcleo del asistente."""
 
     db_path: str = "/tmp/asistente.db"
+    workspace_dir: str = "./workspace"
     llm_backend: str = "mock"  # mock | ollama | openai_compat
     llm_base_url: str = "http://127.0.0.1:11434"
     llm_model: str = "qwen2.5:3b"
     llm_num_ctx: int = 2048
     llm_num_threads: int = 4
     llm_api_key: str = ""
+    llm_fallback_backend: str = ""  # "", ollama, openai_compat, mock
+    llm_fallback_base_url: str = ""
+    llm_fallback_model: str = ""
+    llm_fallback_api_key: str = ""
+    llm_thinking_disabled: bool = True
+    llm_timeout_seconds: float = 15.0
+    allow_external_api: bool = False
     external_spend_cap_usd: float = 0.0
     max_steps_per_run: int = 3
     confirmation_ttl_seconds: int = 300
@@ -64,12 +72,20 @@ def load_settings(env_file: str | Path | None = None) -> Settings:
 
     return Settings(
         db_path=_get("ASISTENTE_DB_PATH", "/tmp/asistente.db"),
+        workspace_dir=_get("ASISTENTE_WORKSPACE_DIR", "./workspace"),
         llm_backend=_get("ASISTENTE_LLM_BACKEND", "mock").strip().lower(),
         llm_base_url=_get("ASISTENTE_LLM_BASE_URL", "http://127.0.0.1:11434").rstrip("/"),
         llm_model=_get("ASISTENTE_LLM_MODEL", "qwen2.5:3b"),
         llm_num_ctx=int(_get("ASISTENTE_LLM_NUM_CTX", "2048")),
         llm_num_threads=int(_get("ASISTENTE_LLM_NUM_THREADS", "4")),
         llm_api_key=_get("ASISTENTE_LLM_API_KEY", ""),
+        llm_fallback_backend=_get("ASISTENTE_LLM_FALLBACK_BACKEND", "").strip().lower(),
+        llm_fallback_base_url=_get("ASISTENTE_LLM_FALLBACK_BASE_URL", "").rstrip("/"),
+        llm_fallback_model=_get("ASISTENTE_LLM_MODEL_FALLBACK", _get("ASISTENTE_LLM_FALLBACK_MODEL", "")),
+        llm_fallback_api_key=_get("ASISTENTE_LLM_FALLBACK_API_KEY", ""),
+        llm_thinking_disabled=_get("ASISTENTE_LLM_THINKING_DISABLED", "1").strip().lower() in {"1", "true", "yes", "si"},
+        llm_timeout_seconds=float(_get("ASISTENTE_LLM_TIMEOUT_SECONDS", "15")),
+        allow_external_api=_get("ASISTENTE_ALLOW_EXTERNAL_API", "0").strip().lower() in {"1", "true", "yes", "si"},
         external_spend_cap_usd=float(_get("ASISTENTE_EXTERNAL_SPEND_CAP_USD", "0")),
         max_steps_per_run=int(_get("ASISTENTE_MAX_STEPS_PER_RUN", "3")),
         confirmation_ttl_seconds=int(_get("ASISTENTE_CONFIRMATION_TTL_SECONDS", "300")),

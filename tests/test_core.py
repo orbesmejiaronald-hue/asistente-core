@@ -285,6 +285,596 @@ class TestAssistantCore(unittest.TestCase):
         self.assertEqual(report["routing_and_args_ok"], "20/20")
         self.assertEqual(report["execution_state_ok"], "20/20")
 
+    def test_09_llm_url_and_fallback(self) -> None:
+        from asistente.llm import FallbackLLMClient, _chat_completions_url
+
+        self.assertEqual(
+            _chat_completions_url("https://api.groq.com/openai/v1"),
+            "https://api.groq.com/openai/v1/chat/completions",
+        )
+        self.assertEqual(
+            _chat_completions_url("https://api.z.ai/api/paas/v4"),
+            "https://api.z.ai/api/paas/v4/chat/completions",
+        )
+        self.assertEqual(
+            _chat_completions_url("http://127.0.0.1:8080"),
+            "http://127.0.0.1:8080/v1/chat/completions",
+        )
+
+        class _FailPrimary:
+            def generate(self, prompt: str, system: str = "", context=None):
+                raise RuntimeError("HTTP 429 simulated")
+
+        fb = FallbackLLMClient(_FailPrimary(), MockLLMClient())
+        resp = fb.generate("hola")
+        self.assertIn("simulada", resp.text.lower())
+
+    def test_10_workspace_sandbox_isolation(self) -> None:
+        from asistente.sandbox import SandboxError, WorkspaceSandbox
+
+        sb = WorkspaceSandbox(self.tmp_path / "ws_iso")
+        names = {f["path"] for f in sb.list_files()}
+        self.assertIn("USER.md", names)
+        self.assertIn("MEMORY.md", names)
+
+        sb.write_file("notes/test.md", "contenido verificado")
+        self.assertEqual(sb.read_file("notes/test.md")["content"], "contenido verificado")
+        with self.assertRaises(SandboxError):
+            sb.read_file("../../etc/passwd")
+        self.assertTrue(sb.delete_file("notes/test.md")["deleted"])
+
+    def test_11_api_pwa_end_to_end(self) -> None:
+        try:
+            from fastapi.testclient import TestClient
+            from asistente.api import create_app
+        except Exception:
+            self.skipTest("fastapi/httpx2 no disponible en este intérprete")
+
+        cfg = Settings(
+            db_path=str(self.tmp_path / "api_e2e.db"),
+            workspace_dir=str(self.tmp_path / "api_ws"),
+            llm_backend="mock",
+        )
+        app = create_app(cfg)
+        with TestClient(app) as client:
+            home = client.get("/")
+            self.assertEqual(home.status_code, 200)
+            self.assertIn("result_text", home.text)
+            self.assertNotIn("response_text", home.text)
+
+            manifest = client.get("/manifest.json")
+            self.assertEqual(manifest.status_code, 200)
+            self.assertIn("name", manifest.json())
+
+            health = client.get("/v1/health")
+            self.assertEqual(health.status_code, 200)
+            self.assertEqual(health.json()["status"], "ok")
+
+            chat = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "e2e-hola",
+                    "text": "hola",
+                },
+            )
+            self.assertEqual(chat.status_code, 200)
+            body = chat.json()
+            self.assertEqual(body["state"], "completed")
+            self.assertTrue(body["result_text"].strip())
+
+            # Flujo de preferencia
+            pref_run = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "e2e-pref",
+                    "text": "recuerda que prefiero respuestas breves",
+                },
+            )
+            self.assertEqual(pref_run.status_code, 200)
+            prefs = client.get("/v1/memory/preferences?user_id=ronald")
+            self.assertEqual(prefs.status_code, 200)
+            self.assertGreaterEqual(len(prefs.json()["items"]), 1)
+
+            # Flujo completo: guardar nota -> pedir borrado -> confirmar -> verificar
+            client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "e2e-note",
+                    "text": "guarda una nota llamada demo con contenido uno",
+                },
+            )
+            req_del = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "e2e-del",
+                    "text": "borra la nota demo",
+                },
+            ).json()
+            self.assertEqual(req_del["state"], "awaiting_confirmation")
+            conf = req_del["confirmations"][0]
+            confirmed = client.post(
+                f"/v1/confirmations/{conf['confirmation_id']}/confirm",
+                json={"params_hash": conf["params_hash"], "device_id": "pwa-web"},
+            ).json()
+            self.assertTrue(confirmed["won"])
+            self.assertIn("eliminada", confirmed["run"]["result_text"].lower())
+
+            # Sandbox vía HTTP
+            wr = client.post("/v1/workspace/files/write", json={"path": "notes/a.txt", "content": "ok"})
+            self.assertEqual(wr.status_code, 200)
+            rd = client.get("/v1/workspace/files/read?path=notes/a.txt")
+            self.assertEqual(rd.status_code, 200)
+            self.assertEqual(rd.json()["content"], "ok")
+            bad = client.get("/v1/workspace/files/read?path=../../etc/passwd")
+            self.assertEqual(bad.status_code, 400)
+
+    def test_12_chat_workspace_actions_and_speed_mode(self) -> None:
+        try:
+            from fastapi.testclient import TestClient
+            from asistente.api import create_app
+        except Exception:
+            self.skipTest("fastapi/httpx2 no disponible en este intérprete")
+
+        ws_dir = self.tmp_path / "chat_ws"
+        cfg = Settings(
+            db_path=str(self.tmp_path / "chat_ws.db"),
+            workspace_dir=str(ws_dir),
+            llm_backend="mock",
+            llm_fallback_backend="mock",
+            llm_model="primario-demo",
+            llm_fallback_model="groq-rapido-demo",
+        )
+        app = create_app(cfg)
+        with TestClient(app) as client:
+            # 1. Nuevo diseño sin .tabs y con drawers laterales
+            home = client.get("/")
+            self.assertEqual(home.status_code, 200)
+            self.assertIn("<dialog", home.text)
+            self.assertIn("drawerLeft", home.text)
+            self.assertIn("drawerRight", home.text)
+            self.assertNotIn("class=\"tabs\"", home.text)
+
+            # 2. Listar archivos desde el chat
+            r_list = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "ws-list-1",
+                    "text": "Qué archivos hay en el workspace",
+                },
+            ).json()
+            self.assertEqual(r_list["state"], "completed")
+            self.assertIn("USER.md", r_list["result_text"])
+
+            # 3. Crear archivo desde el chat
+            r_write = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "ws-write-1",
+                    "text": "Crea el archivo notes/prueba_chat.md con: Contenido desde chat",
+                },
+            ).json()
+            self.assertEqual(r_write["state"], "completed")
+            self.assertTrue((ws_dir / "notes" / "prueba_chat.md").is_file())
+
+            # 4. Leer archivo desde el chat
+            r_read = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "ws-read-1",
+                    "text": "Lee el archivo notes/prueba_chat.md",
+                },
+            ).json()
+            self.assertEqual(r_read["state"], "completed")
+            self.assertIn("Contenido desde chat", r_read["result_text"])
+
+            # 5. Borrar archivo desde el chat -> exige confirmación -> confirmar -> verificar disco
+            r_del = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "ws-del-1",
+                    "text": "Borra el archivo notes/prueba_chat.md",
+                },
+            ).json()
+            self.assertEqual(r_del["state"], "awaiting_confirmation")
+            self.assertTrue((ws_dir / "notes" / "prueba_chat.md").is_file())
+            conf = r_del["confirmations"][0]
+            r_conf = client.post(
+                f"/v1/confirmations/{conf['confirmation_id']}/confirm",
+                json={"params_hash": conf["params_hash"], "device_id": "pwa-web"},
+            ).json()
+            self.assertTrue(r_conf["won"])
+            self.assertIn("eliminado", r_conf["run"]["result_text"].lower())
+            self.assertFalse((ws_dir / "notes" / "prueba_chat.md").exists())
+
+            # 6. Selector de velocidad en vivo
+            s_fast = client.post("/v1/settings/speed", json={"mode": "fast"}).json()
+            self.assertEqual(s_fast["speed_mode"], "fast")
+            self.assertEqual(s_fast["active_model"], "groq-rapido-demo")
+
+            s_auto = client.post("/v1/settings/speed", json={"mode": "auto"}).json()
+            self.assertEqual(s_auto["speed_mode"], "auto")
+            self.assertEqual(s_auto["active_model"], "primario-demo")
+
+    def test_13_web_tools_and_skills_phase2(self) -> None:
+        from asistente.web_tools import (
+            WebToolError,
+            _validate_public_url,
+            parse_readable_html,
+            parse_wikipedia_search_json,
+        )
+
+        # 1. Bloqueo SSRF en URLs internas o esquemas no permitidos
+        for bad_url in [
+            "http://127.0.0.1:8000",
+            "http://localhost/admin",
+            "http://192.168.1.10/api",
+            "file:///etc/passwd",
+        ]:
+            with self.assertRaises(WebToolError):
+                _validate_public_url(bad_url)
+
+        # 2. Parseo JSON de búsqueda Wikipedia y página legible (sin depender de red)
+        wiki_sample = {
+            "query": {
+                "search": [
+                    {
+                        "title": "FastAPI",
+                        "snippet": "<span class=\"searchmatch\">FastAPI</span> es un framework web de Python.",
+                    }
+                ]
+            }
+        }
+        parsed_search = parse_wikipedia_search_json(wiki_sample, lang="es", limit=5)
+        self.assertEqual(len(parsed_search), 1)
+        self.assertEqual(parsed_search[0]["url"], "https://es.wikipedia.org/wiki/FastAPI")
+        self.assertEqual(parsed_search[0]["title"], "FastAPI")
+        self.assertEqual(parsed_search[0]["snippet"], "FastAPI es un framework web de Python.")
+
+        html_sample = "<html><head><title>Demo</title><style>body{}</style></head><body><script>alert(1)</script><p>Texto real visible.</p></body></html>"
+        parsed_page = parse_readable_html(html_sample, url="https://example.com")
+        self.assertEqual(parsed_page["title"], "Demo")
+        self.assertIn("Texto real visible.", parsed_page["text"])
+        self.assertNotIn("alert(1)", parsed_page["text"])
+
+        # 3. Skills vía chat y GET /v1/skills
+        try:
+            from fastapi.testclient import TestClient
+            from asistente.api import create_app
+        except Exception:
+            self.skipTest("fastapi/httpx2 no disponible en este intérprete")
+
+        cfg = Settings(
+            db_path=str(self.tmp_path / "phase2.db"),
+            workspace_dir=str(self.tmp_path / "phase2_ws"),
+            llm_backend="mock",
+        )
+        app = create_app(cfg)
+        with TestClient(app) as client:
+            skills_http = client.get("/v1/skills")
+            self.assertEqual(skills_http.status_code, 200)
+            names = [s["name"] for s in skills_http.json()["items"]]
+            self.assertIn("investigacion", names)
+
+            r_list = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "sk-list-1",
+                    "text": "Qué skills tengo",
+                },
+            ).json()
+            self.assertEqual(r_list["state"], "completed")
+            self.assertIn("investigacion", r_list["result_text"])
+
+            r_read = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "sk-read-1",
+                    "text": "Lee el skill investigacion",
+                },
+            ).json()
+            self.assertEqual(r_read["state"], "completed")
+            self.assertIn("web.search", r_read["result_text"])
+
+            # SSRF bloqueado desde el chat al pedir leer loopback
+            r_ssrf = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "web-ssrf-1",
+                    "text": "Lee http://127.0.0.1:8000",
+                },
+            ).json()
+            self.assertEqual(r_ssrf["state"], "completed")
+            self.assertIn("bloqueado", r_ssrf["result_text"].lower())
+
+    def test_14_llm_failure_returns_clean_json_failed_run(self) -> None:
+        try:
+            from fastapi.testclient import TestClient
+            from asistente.api import create_app
+        except Exception:
+            self.skipTest("fastapi/httpx2 no disponible en este intérprete")
+
+        cfg = Settings(
+            db_path=str(self.tmp_path / "fail_llm.db"),
+            workspace_dir=str(self.tmp_path / "fail_ws"),
+            llm_backend="mock",
+        )
+        app = create_app(cfg)
+
+        class _BoomLLM:
+            def generate(self, prompt: str, system: str = "", context=None):
+                raise RuntimeError("cuota agotada simulada")
+
+        app.state.engine.llm = _BoomLLM()
+        with TestClient(app) as client:
+            res = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "boom-1",
+                    "text": "si quiero crear un archivo de word podrias ?",
+                },
+            )
+            self.assertEqual(res.status_code, 200)
+            body = res.json()
+            self.assertEqual(body["state"], "failed")
+            self.assertIn("cuota agotada simulada", body["result_text"])
+
+    def test_15_docx_generation_download_and_sandbox_exec(self) -> None:
+        try:
+            import io
+            from docx import Document
+            from fastapi.testclient import TestClient
+            from asistente.api import create_app
+            from asistente.exec_tools import ExecToolError, run_sandbox_command
+            from asistente.sandbox import WorkspaceSandbox
+        except Exception as exc:
+            self.skipTest(f"Dependencia no disponible en este intérprete: {exc}")
+
+        ws_dir = self.tmp_path / "phase3_ws"
+        sb = WorkspaceSandbox(ws_dir)
+        with self.assertRaises(ExecToolError):
+            run_sandbox_command(sb, "sudo rm -rf /")
+
+        cfg = Settings(
+            db_path=str(self.tmp_path / "phase3.db"),
+            workspace_dir=str(ws_dir),
+            llm_backend="mock",
+        )
+        app = create_app(cfg)
+        with TestClient(app) as client:
+            # 1. Crear .docx desde el chat y descargarlo
+            r_doc = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "p3-docx-1",
+                    "text": "Crea un word llamado resumen_test con: Primer párrafo.\n\n- Punto uno",
+                },
+            )
+            self.assertEqual(r_doc.status_code, 200)
+            doc_body = r_doc.json()
+            self.assertEqual(doc_body["state"], "completed")
+            self.assertIn("docs/resumen_test.docx", doc_body["result_text"])
+
+            dl = client.get("/v1/workspace/files/download?path=docs/resumen_test.docx")
+            self.assertEqual(dl.status_code, 200)
+            self.assertTrue(dl.content.startswith(b"PK"))
+            parsed_doc = Document(io.BytesIO(dl.content))
+            full_text = "\n".join(p.text for p in parsed_doc.paragraphs)
+            self.assertIn("Primer párrafo.", full_text)
+            self.assertIn("Punto uno", full_text)
+
+            # 2. Ejecutar comando en terminal sandbox -> exige aprobación -> confirmar
+            r_exec = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "p3-exec-1",
+                    "text": "Ejecuta el comando pwd && echo hola_sandbox",
+                },
+            )
+            self.assertEqual(r_exec.status_code, 200)
+            exec_body = r_exec.json()
+            self.assertEqual(exec_body["state"], "awaiting_confirmation")
+            conf = exec_body["confirmations"][0]
+            confirmed = client.post(
+                f"/v1/confirmations/{conf['confirmation_id']}/confirm",
+                json={"params_hash": conf["params_hash"], "device_id": "pwa-web"},
+            ).json()
+            self.assertTrue(confirmed["won"])
+            self.assertIn("hola_sandbox", confirmed["run"]["result_text"])
+
+    def test_16_agent_tool_calling_natural_language(self) -> None:
+        try:
+            from fastapi.testclient import TestClient
+            from asistente.api import create_app
+            from asistente.llm import LLMResponse, ToolCall
+        except Exception as exc:
+            self.skipTest(f"Dependencia no disponible en este intérprete: {exc}")
+
+        ws_dir = self.tmp_path / "phase4_ws"
+        cfg = Settings(
+            db_path=str(self.tmp_path / "phase4.db"),
+            workspace_dir=str(ws_dir),
+            llm_backend="mock",
+        )
+        app = create_app(cfg)
+
+        class _ScriptedAgentLLM:
+            def __init__(self) -> None:
+                self.turns = 0
+
+            def generate(self, prompt: str, system: str = "", context=None) -> LLMResponse:
+                return LLMResponse(text="fallback", model="scripted-v1")
+
+            def generate_with_tools(self, messages, tools) -> LLMResponse:
+                self.turns += 1
+                last_user = next(
+                    (str(m.get("content", "")) for m in reversed(messages) if m.get("role") == "user"),
+                    "",
+                )
+                if "comando" in last_user.lower() or "ls" in last_user.lower():
+                    return LLMResponse(
+                        text="",
+                        model="scripted-v1",
+                        tool_calls=(
+                            ToolCall(
+                                id="tc_exec_1",
+                                name="sandbox_exec",
+                                arguments={"command": "echo no_debe_correr_sin_permiso"},
+                            ),
+                        ),
+                    )
+                if self.turns == 1:
+                    return LLMResponse(
+                        text="",
+                        model="scripted-v1",
+                        tool_calls=(
+                            ToolCall(
+                                id="tc_doc_1",
+                                name="docs_create_docx",
+                                arguments={
+                                    "filename": "gatos_natural.docx",
+                                    "title": "Datos de gatos",
+                                    "body": "- Son ágiles.\n- Duermen mucho.",
+                                },
+                            ),
+                        ),
+                    )
+                return LLMResponse(
+                    text="He creado tu documento de Word sobre gatos y ya puedes descargarlo.",
+                    model="scripted-v1",
+                )
+
+        app.state.engine.llm = _ScriptedAgentLLM()
+        with TestClient(app) as client:
+            r_doc = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "p4-nat-doc",
+                    "text": "puedes crearme un archivo de word sobre gatos?",
+                },
+            )
+            self.assertEqual(r_doc.status_code, 200)
+            body = r_doc.json()
+            self.assertEqual(body["state"], "completed")
+            self.assertIn("descargarlo", body["result_text"].lower())
+            completed_ev = [e for e in body["events"] if e["event_type"] == "run_completed"][0]
+            dl_url = completed_ev["payload"].get("download_url")
+            self.assertEqual(dl_url, "/v1/workspace/files/download?path=docs/gatos_natural.docx")
+            self.assertTrue((ws_dir / "docs" / "gatos_natural.docx").is_file())
+            dl = client.get(dl_url)
+            self.assertEqual(dl.status_code, 200)
+            self.assertTrue(dl.content.startswith(b"PK"))
+
+            # Destructiva desde Tool Calling -> debe frenar en awaiting_confirmation
+            r_exec = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "p4-nat-exec",
+                    "text": "revisa los archivos corriendo ls en bash",
+                },
+            )
+            self.assertEqual(r_exec.status_code, 200)
+            exec_body = r_exec.json()
+            self.assertEqual(exec_body["state"], "awaiting_confirmation")
+            self.assertEqual(exec_body["steps"][0]["skill_name"], "sandbox.exec")
+
+    def test_17_history_persistence_and_audio_endpoint(self) -> None:
+        from asistente.audio_tools import build_multipart_body
+
+        body_bytes, content_type = build_multipart_body(
+            file_field="file",
+            filename="nota.webm",
+            content_type="audio/webm",
+            file_bytes=b"FAKEAUDIO",
+            fields={"model": "whisper-large-v3-turbo", "language": "es"},
+            boundary="TESTBOUNDARY",
+        )
+        self.assertIn("multipart/form-data; boundary=TESTBOUNDARY", content_type)
+        self.assertIn(b'name="model"', body_bytes)
+        self.assertIn(b"FAKEAUDIO", body_bytes)
+
+        try:
+            from fastapi.testclient import TestClient
+            from asistente.api import create_app
+        except Exception as exc:
+            self.skipTest(f"Dependencia no disponible en este intérprete: {exc}")
+
+        cfg = Settings(
+            db_path=str(self.tmp_path / "phase5.db"),
+            workspace_dir=str(self.tmp_path / "phase5_ws"),
+            llm_backend="mock",
+        )
+        app = create_app(cfg)
+        with TestClient(app) as client:
+            home = client.get("/")
+            self.assertEqual(home.status_code, 200)
+            self.assertIn("loadHistory", home.text)
+            self.assertIn("/v1/audio/transcribe", home.text)
+
+            client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "p5-h1",
+                    "text": "hola",
+                },
+            )
+            client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "p5-h2",
+                    "text": "Crea un word llamado acta con: - Punto A",
+                },
+            )
+            hist = client.get("/v1/runs?user_id=ronald&limit=10")
+            self.assertEqual(hist.status_code, 200)
+            items = hist.json()["items"]
+            self.assertEqual(len(items), 2)
+            self.assertEqual(items[0]["input_text"], "hola")
+            self.assertEqual(items[1]["download_url"], "/v1/workspace/files/download?path=docs/acta.docx")
+
+            # Sin clave Groq configurada -> debe devolver 400 JSON claro, no 500
+            aud = client.post(
+                "/v1/audio/transcribe",
+                files={"file": ("voz.webm", b"1234", "audio/webm")},
+            )
+            self.assertEqual(aud.status_code, 400)
+            self.assertIn("Groq", aud.json()["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

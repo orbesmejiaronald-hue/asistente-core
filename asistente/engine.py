@@ -7,10 +7,20 @@ import json
 import uuid
 from typing import Any
 
+from .agent_tools import (
+    AGENT_TOOLS_SCHEMA,
+    DESTRUCTIVE_TOOL_MAP,
+    execute_safe_agent_tool,
+)
 from .config import Settings
-from .llm import LLMClient
+from .doc_tools import create_docx
+from .exec_tools import ExecToolError, run_sandbox_command
+from .llm import LLMClient, LLMResponse, MockLLMClient, _build_messages
 from .router import RouteDecision, route_request
+from .sandbox import SandboxError, WorkspaceSandbox
+from .skills import SkillRegistry
 from .storage import Storage
+from .web_tools import WebToolError, web_read, web_search
 
 
 def _sha256_text(value: str) -> str:
@@ -47,8 +57,12 @@ class AssistantEngine:
     """Orquestador principal: enruta, recupera memoria, valida permisos y ejecuta."""
 
     SYSTEM_PROMPT = (
-        "Eres un asistente personal en español. Responde con claridad, precisión y sin inventar datos. "
-        "Si el usuario pide brevedad, responde en pocas palabras."
+        "Eres un asistente personal en español con herramientas reales sobre un workspace Linux sandbox. "
+        "Tienes herramientas reales para crear documentos Word (.docx) con docs_create_docx, leer/escribir/listar "
+        "archivos del workspace, buscar y leer páginas web, y ejecutar comandos. "
+        "Cuando el usuario te pida crear un Word, archivo o buscar en internet, USA las herramientas directamente; "
+        "nunca digas que no puedes crear o descargar archivos. "
+        "Responde con claridad, precisión y sin inventar datos. Si el usuario pide brevedad, responde en pocas palabras."
     )
 
     def __init__(
@@ -56,10 +70,13 @@ class AssistantEngine:
         storage: Storage,
         llm: LLMClient,
         settings: Settings | None = None,
+        sandbox: WorkspaceSandbox | None = None,
     ) -> None:
         self.storage = storage
         self.llm = llm
         self.settings = settings or Settings()
+        self.sandbox = sandbox or WorkspaceSandbox(self.settings.workspace_dir)
+        self.skills = SkillRegistry(self.sandbox.root / "skills")
 
     def reconcile_on_startup(self) -> list[str]:
         """Reconcilia pasos externos interrumpidos al reiniciar el servicio."""
@@ -155,37 +172,12 @@ class AssistantEngine:
         if decision.route == "direct" and decision.skill is not None:
             step_hash = compute_step_hash(decision.skill, decision.params)
             if decision.effect_class in {"destructive_local", "external"}:
-                step = self.storage.create_step(
+                return self._request_confirmation(
                     run_id=run_id,
-                    seq=1,
-                    skill_name=decision.skill,
+                    skill=decision.skill,
                     params=decision.params,
-                    params_hash=step_hash,
                     effect_class=decision.effect_class,
-                    state="awaiting_confirmation",
                 )
-                conf = self.storage.create_confirmation(
-                    run_id=run_id,
-                    step_id=step["step_id"],
-                    params_hash=step_hash,
-                    ttl_seconds=self.settings.confirmation_ttl_seconds,
-                )
-                self.storage.update_run(
-                    run_id,
-                    state="awaiting_confirmation",
-                    result_text=(
-                        f"Confirmación requerida para '{decision.skill}' "
-                        f"con parámetros {json.dumps(decision.params, ensure_ascii=False)}."
-                    ),
-                    event_type="run_awaiting_confirmation",
-                    event_payload={
-                        "confirmation_id": conf["confirmation_id"],
-                        "step_id": step["step_id"],
-                        "skill": decision.skill,
-                        "params": decision.params,
-                    },
-                )
-                return self.storage.get_run_state(run_id)
 
             # Ejecución directa segura (read o write_local)
             step = self.storage.create_step(
@@ -206,7 +198,7 @@ class AssistantEngine:
             )
             return self.storage.get_run_state(run_id)
 
-        # 3. Ruta LLM
+        # 3. Ruta LLM (con bucle agéntico de Tool Calling)
         context_lines: list[str] = [
             f"Preferencia: {p['text']}" for p in preferences
         ]
@@ -214,22 +206,144 @@ class AssistantEngine:
             context_lines.append(
                 f"{item['kind']} ({item['title']}): {item['text']}"
             )
-        llm_resp = self.llm.generate(
-            prompt=text,
-            system=self.SYSTEM_PROMPT,
-            context=context_lines,
-        )
+        tools_used: list[str] = []
+        last_download_url: str | None = None
+        last_tool_result: dict[str, Any] | None = None
+        llm_resp: LLMResponse | None = None
+        try:
+            if hasattr(self.llm, "generate_with_tools") and not isinstance(self.llm, MockLLMClient):
+                messages: list[dict[str, Any]] = list(
+                    _build_messages(text, self.SYSTEM_PROMPT, context_lines)
+                )
+                max_turns = max(2, min(self.settings.max_steps_per_run + 1, 5))
+                for _ in range(max_turns):
+                    llm_resp = self.llm.generate_with_tools(messages=messages, tools=AGENT_TOOLS_SCHEMA)
+                    if not llm_resp.tool_calls:
+                        break
+                    for tc in llm_resp.tool_calls:
+                        if tc.name in DESTRUCTIVE_TOOL_MAP:
+                            mapped_skill = DESTRUCTIVE_TOOL_MAP[tc.name]
+                            return self._request_confirmation(
+                                run_id=run_id,
+                                skill=mapped_skill,
+                                params=tc.arguments,
+                                effect_class="destructive_local",
+                            )
+                    messages.append(
+                        {
+                            "role": "assistant",
+                            "content": llm_resp.text or None,
+                            "tool_calls": [
+                                {
+                                    "id": tc.id,
+                                    "type": "function",
+                                    "function": {
+                                        "name": tc.name,
+                                        "arguments": json.dumps(tc.arguments, ensure_ascii=False),
+                                    },
+                                }
+                                for tc in llm_resp.tool_calls
+                            ],
+                        }
+                    )
+                    for tc in llm_resp.tool_calls:
+                        res = execute_safe_agent_tool(tc.name, tc.arguments, self.sandbox)
+                        tools_used.append(tc.name)
+                        last_tool_result = res
+                        if res.get("download_url"):
+                            last_download_url = str(res["download_url"])
+                        messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": tc.id,
+                                "content": json.dumps(res, ensure_ascii=False),
+                            }
+                        )
+            else:
+                llm_resp = self.llm.generate(
+                    prompt=text,
+                    system=self.SYSTEM_PROMPT,
+                    context=context_lines,
+                )
+        except Exception as exc:
+            self.storage.update_run(
+                run_id,
+                state="failed",
+                result_text=f"Error al consultar el modelo: {exc}",
+                event_type="run_failed",
+                event_payload={"error": str(exc)},
+            )
+            return self.storage.get_run_state(run_id)
+
+        assert llm_resp is not None
+        final_text = llm_resp.text.strip()
+        if not final_text and last_tool_result is not None:
+            if last_download_url:
+                final_text = (
+                    f"Archivo creado en '{last_tool_result.get('path', 'workspace')}'. "
+                    f"Descarga: {last_download_url}"
+                )
+            else:
+                final_text = json.dumps(last_tool_result, ensure_ascii=False)
+
+        completed_payload: dict[str, Any] = {
+            "model": llm_resp.model,
+            "eval_tokens": llm_resp.eval_tokens,
+            "load_ms": llm_resp.load_ms,
+            "prompt_eval_ms": llm_resp.prompt_eval_ms,
+            "eval_ms": llm_resp.eval_ms,
+        }
+        if tools_used:
+            completed_payload["tools_used"] = tools_used
+        if last_download_url:
+            completed_payload["download_url"] = last_download_url
+
         self.storage.update_run(
             run_id,
             state="completed",
-            result_text=llm_resp.text,
+            result_text=final_text,
             event_type="run_completed",
+            event_payload=completed_payload,
+        )
+        return self.storage.get_run_state(run_id)
+
+    def _request_confirmation(
+        self,
+        *,
+        run_id: str,
+        skill: str,
+        params: dict[str, Any],
+        effect_class: str,
+    ) -> dict[str, Any]:
+        step_hash = compute_step_hash(skill, params)
+        step = self.storage.create_step(
+            run_id=run_id,
+            seq=1,
+            skill_name=skill,
+            params=params,
+            params_hash=step_hash,
+            effect_class=effect_class,
+            state="awaiting_confirmation",
+        )
+        conf = self.storage.create_confirmation(
+            run_id=run_id,
+            step_id=step["step_id"],
+            params_hash=step_hash,
+            ttl_seconds=self.settings.confirmation_ttl_seconds,
+        )
+        self.storage.update_run(
+            run_id,
+            state="awaiting_confirmation",
+            result_text=(
+                f"Confirmación requerida para '{skill}' "
+                f"con parámetros {json.dumps(params, ensure_ascii=False)}."
+            ),
+            event_type="run_awaiting_confirmation",
             event_payload={
-                "model": llm_resp.model,
-                "eval_tokens": llm_resp.eval_tokens,
-                "load_ms": llm_resp.load_ms,
-                "prompt_eval_ms": llm_resp.prompt_eval_ms,
-                "eval_ms": llm_resp.eval_ms,
+                "confirmation_id": conf["confirmation_id"],
+                "step_id": step["step_id"],
+                "skill": skill,
+                "params": params,
             },
         )
         return self.storage.get_run_state(run_id)
@@ -320,6 +434,193 @@ class AssistantEngine:
             )
             return
 
+        if skill == "workspace.list":
+            items = self.sandbox.list_files()
+            paths = [f"{item['path']} ({item['size_bytes']} B)" for item in items]
+            summary = (
+                "Archivos en workspace:\n" + "\n".join(f"- {p}" for p in paths)
+                if paths
+                else "El workspace está vacío."
+            )
+            self.storage.complete_read_step(
+                run_id=run_id,
+                step_id=step_id,
+                receipt={"action": "workspace.list", "count": len(items), "paths": [i["path"] for i in items]},
+                result_text=summary,
+            )
+            return
+
+        if skill == "workspace.read":
+            path = str(params["path"])
+            try:
+                res = self.sandbox.read_file(path)
+                self.storage.complete_read_step(
+                    run_id=run_id,
+                    step_id=step_id,
+                    receipt={"action": "workspace.read", "found": True, "path": res["path"]},
+                    result_text=f"Contenido de {res['path']}:\n\n{res['content']}",
+                )
+            except SandboxError as exc:
+                self.storage.complete_read_step(
+                    run_id=run_id,
+                    step_id=step_id,
+                    receipt={"action": "workspace.read", "found": False, "path": path, "error": str(exc)},
+                    result_text=str(exc),
+                )
+            return
+
+        if skill == "workspace.write":
+            path = str(params["path"])
+            content = str(params.get("content", ""))
+            try:
+                res = self.sandbox.write_file(path, content)
+                self.storage.complete_read_step(
+                    run_id=run_id,
+                    step_id=step_id,
+                    receipt={"action": "workspace.write", **res},
+                    result_text=f"Archivo '{res['path']}' guardado en workspace ({res['size_bytes']} B).",
+                )
+            except SandboxError as exc:
+                self.storage.complete_read_step(
+                    run_id=run_id,
+                    step_id=step_id,
+                    receipt={"action": "workspace.write", "written": False, "error": str(exc)},
+                    result_text=str(exc),
+                )
+            return
+
+        if skill == "skills.list":
+            items = self.skills.list_skills()
+            summary = (
+                "Skills disponibles:\n"
+                + "\n".join(f"- {s['name']} ({s['path']}): {s['summary']}" for s in items)
+                if items
+                else "No hay skills registrados en workspace/skills/."
+            )
+            self.storage.complete_read_step(
+                run_id=run_id,
+                step_id=step_id,
+                receipt={"action": "skills.list", "count": len(items), "names": [s["name"] for s in items]},
+                result_text=summary,
+            )
+            return
+
+        if skill == "skills.read":
+            name = str(params["name"])
+            try:
+                sk = self.skills.read_skill(name)
+                self.storage.complete_read_step(
+                    run_id=run_id,
+                    step_id=step_id,
+                    receipt={"action": "skills.read", "found": True, "name": sk["name"], "path": sk["path"]},
+                    result_text=f"Skill '{sk['name']}' ({sk['path']}):\n\n{sk['content']}",
+                )
+            except FileNotFoundError as exc:
+                self.storage.complete_read_step(
+                    run_id=run_id,
+                    step_id=step_id,
+                    receipt={"action": "skills.read", "found": False, "name": name},
+                    result_text=str(exc),
+                )
+            return
+
+        if skill == "web.search":
+            query = str(params["query"])
+            try:
+                results = web_search(query, limit=5)
+                if results:
+                    lines = [
+                        f"{idx}. {item['title']}\n   {item['url']}"
+                        + (f"\n   {item['snippet']}" if item["snippet"] else "")
+                        for idx, item in enumerate(results, start=1)
+                    ]
+                    out_text = f"Resultados web para '{query}':\n\n" + "\n\n".join(lines)
+                else:
+                    out_text = f"No se encontraron resultados web para '{query}'."
+                self.storage.complete_read_step(
+                    run_id=run_id,
+                    step_id=step_id,
+                    receipt={"action": "web.search", "query": query, "count": len(results), "results": results},
+                    result_text=out_text,
+                )
+            except WebToolError as exc:
+                self.storage.complete_read_step(
+                    run_id=run_id,
+                    step_id=step_id,
+                    receipt={"action": "web.search", "query": query, "error": str(exc)},
+                    result_text=f"Error en búsqueda web: {exc}",
+                )
+            return
+
+        if skill == "web.read":
+            url = str(params["url"])
+            summarize = bool(params.get("summarize", False))
+            try:
+                page = web_read(url)
+                if summarize:
+                    try:
+                        llm_resp = self.llm.generate(
+                            prompt=f"Resume en español de forma breve y verificada el contenido de {page['url']} ({page['title']}):\n\n{page['text']}",
+                            system=self.SYSTEM_PROMPT,
+                        )
+                        out_text = f"Resumen de {page['title']} ({page['url']}):\n\n{llm_resp.text}"
+                    except Exception as exc:
+                        out_text = f"No se pudo resumir {page['url']} ({exc}). Extracto:\n\n{page['text']}"
+                else:
+                    suffix = "\n\n[Texto truncado]" if page["truncated"] else ""
+                    out_text = f"{page['title']} ({page['url']}):\n\n{page['text']}{suffix}"
+                self.storage.complete_read_step(
+                    run_id=run_id,
+                    step_id=step_id,
+                    receipt={"action": "web.read", "url": page["url"], "title": page["title"], "summarized": summarize},
+                    result_text=out_text,
+                )
+            except WebToolError as exc:
+                self.storage.complete_read_step(
+                    run_id=run_id,
+                    step_id=step_id,
+                    receipt={"action": "web.read", "url": url, "error": str(exc)},
+                    result_text=f"No se pudo leer la página: {exc}",
+                )
+            return
+
+        if skill == "docs.create_docx":
+            path = str(params["path"])
+            title = str(params.get("title", "Documento"))
+            body = str(params.get("body", "")).strip()
+            topic = str(params.get("topic", "")).strip()
+            if not body and topic:
+                try:
+                    llm_resp = self.llm.generate(
+                        prompt=(
+                            f"Redacta el contenido en español para un documento Word sobre: {topic}. "
+                            "Usa subtítulos con '## ' y viñetas con '- '."
+                        ),
+                        system=self.SYSTEM_PROMPT,
+                    )
+                    body = llm_resp.text.strip()
+                except Exception as exc:
+                    body = f"Documento sobre {topic}.\n\n(No se pudo ampliar con el modelo: {exc})"
+            try:
+                res = create_docx(self.sandbox, rel_path=path, title=title, body=body or title)
+                self.storage.complete_read_step(
+                    run_id=run_id,
+                    step_id=step_id,
+                    receipt={"action": "docs.create_docx", **res},
+                    result_text=(
+                        f"Documento Word creado en '{res['path']}' ({res['size_bytes']} B). "
+                        f"Descarga: {res['download_url']}"
+                    ),
+                )
+            except SandboxError as exc:
+                self.storage.complete_read_step(
+                    run_id=run_id,
+                    step_id=step_id,
+                    receipt={"action": "docs.create_docx", "created": False, "error": str(exc)},
+                    result_text=str(exc),
+                )
+            return
+
         raise ValueError(f"Habilidad directa no implementada: {skill}")
 
     def confirm_action(
@@ -359,6 +660,47 @@ class AssistantEngine:
                 user_id=run_state["user_id"],
                 title=str(params["title"]),
             )
+        elif skill == "workspace.delete":
+            path = str(params["path"])
+            try:
+                res = self.sandbox.delete_file(path)
+                self.storage.complete_read_step(
+                    run_id=run_id,
+                    step_id=step["step_id"],
+                    receipt={"action": "workspace.delete", **res},
+                    result_text=f"Archivo '{res['path']}' eliminado del workspace.",
+                )
+            except SandboxError as exc:
+                self.storage.complete_read_step(
+                    run_id=run_id,
+                    step_id=step["step_id"],
+                    receipt={"action": "workspace.delete", "deleted": False, "error": str(exc)},
+                    result_text=str(exc),
+                )
+        elif skill == "sandbox.exec":
+            cmd = str(params["command"])
+            try:
+                res = run_sandbox_command(self.sandbox, cmd)
+                out_parts: list[str] = [f"Comando: {res['command']}", f"Código de salida: {res['returncode']}"]
+                if res["timed_out"]:
+                    out_parts.append("Estado: tiempo límite agotado")
+                if res["stdout"].strip():
+                    out_parts.append(f"Salida:\n{res['stdout'].strip()}")
+                if res["stderr"].strip():
+                    out_parts.append(f"Errores:\n{res['stderr'].strip()}")
+                self.storage.complete_read_step(
+                    run_id=run_id,
+                    step_id=step["step_id"],
+                    receipt={"action": "sandbox.exec", **res},
+                    result_text="\n".join(out_parts),
+                )
+            except ExecToolError as exc:
+                self.storage.complete_read_step(
+                    run_id=run_id,
+                    step_id=step["step_id"],
+                    receipt={"action": "sandbox.exec", "blocked": True, "error": str(exc)},
+                    result_text=str(exc),
+                )
         elif skill == "external.simulate_send":
             idem_key = f"ext-{uuid.uuid4().hex}"
             self.storage.mark_external_step_executing(
