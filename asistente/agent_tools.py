@@ -130,6 +130,7 @@ def execute_safe_agent_tool(
     name: str,
     args: dict[str, Any],
     sandbox: WorkspaceSandbox,
+    tavily_api_key: str = "",
 ) -> dict[str, Any]:
     """Ejecuta una herramienta segura del catálogo y devuelve resultado estructurado."""
     try:
@@ -151,7 +152,14 @@ def execute_safe_agent_tool(
                 **sandbox.write_file(str(args.get("path", "")), str(args.get("content", ""))),
             }
         if name == "web_search":
-            return {"ok": True, "results": web_search(str(args.get("query", "")), limit=5)}
+            return {
+                "ok": True,
+                "results": web_search(
+                    str(args.get("query", "")),
+                    limit=5,
+                    tavily_api_key=tavily_api_key,
+                ),
+            }
         if name == "web_read":
             return {"ok": True, **web_read(str(args.get("url", "")))}
         return {"ok": False, "error": f"Herramienta no soportada: {name}"}

@@ -99,6 +99,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "fallback_model": cfg.llm_fallback_model or None,
             "active_model": active_model,
             "speed_mode": speed_mode,
+            "web_search_provider": "tavily" if cfg.tavily_api_key else "wikipedia",
             "workspace_dir": str(sandbox.root),
             "db_path": cfg.db_path,
         }

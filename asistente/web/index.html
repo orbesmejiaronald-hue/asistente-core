@@ -1,616 +1,1063 @@
+ah
 <!doctype html>
 <html lang="es">
+
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="color-scheme" content="light dark" />
-<meta name="theme-color" content="#0b7a68" />
-<link rel="manifest" href="/manifest.json" />
-<title>Asistente Core</title>
-<style>
-:root{
-  --bg:#f6f7f9; --surface:#ffffff; --surface2:#eef1f4; --ink:#111827; --muted:#6b7280; --line:#e5e7eb;
-  --accent:#0f766e; --accent-soft:#ccfbf1; --accent-ink:#ffffff;
-  --amber:#b45309; --amber-bg:#fef3c7; --bad:#dc2626;
-  --shadow:0 8px 30px rgba(0,0,0,.08);
-}
-@media (prefers-color-scheme: dark){
-  :root{
-    --bg:#0b0f14; --surface:#121821; --surface2:#19222e; --ink:#f3f4f6; --muted:#9ca3af; --line:#232f3e;
-    --accent:#14b8a6; --accent-soft:#134e4a; --accent-ink:#042f2e;
-    --amber:#fbbf24; --amber-bg:#29200b; --bad:#f87171;
-    --shadow:0 12px 36px rgba(0,0,0,.45);
-  }
-}
-*{box-sizing:border-box}
-html,body{height:100%;margin:0}
-body{
-  font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
-  background:var(--bg);color:var(--ink);
-  display:flex;flex-direction:column;height:100dvh;
-  padding-bottom:env(safe-area-inset-bottom,0px);
-}
-button,input,textarea{font:inherit;color:inherit}
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#0b7a68" />
+  <link rel="manifest" href="/manifest.json" />
+  <title>Asistente Core</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --surface2: #eef1f4;
+      --ink: #111827;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --accent: #0f766e;
+      --accent-soft: #ccfbf1;
+      --accent-ink: #ffffff;
+      --amber: #b45309;
+      --amber-bg: #fef3c7;
+      --bad: #dc2626;
+      --shadow: 0 8px 30px rgba(0, 0, 0, .08);
+    }
 
-/* Top bar minimalista */
-.topbar{
-  display:grid;grid-template-columns:44px 1fr 44px;align-items:center;gap:8px;
-  padding:10px 14px;background:color-mix(in srgb,var(--bg) 85%,transparent);
-  backdrop-filter:blur(12px);border-bottom:1px solid var(--line);
-  position:sticky;top:0;z-index:10;
-}
-.icon-btn{
-  width:40px;height:40px;border-radius:12px;border:1px solid var(--line);
-  background:var(--surface);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;
-  cursor:pointer;transition:background .15s,border-color .15s;
-}
-.icon-btn:hover{background:var(--surface2);border-color:var(--accent)}
-.brand-wrap{display:flex;flex-direction:column;align-items:center;min-width:0}
-.brand-title{font-weight:700;font-size:.96rem;letter-spacing:-.01em;display:flex;align-items:center;gap:7px}
-.live-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 20%,transparent)}
-.status-pill{
-  font-size:.74rem;color:var(--muted);font-family:ui-monospace,monospace;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;
-}
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b0f14;
+        --surface: #121821;
+        --surface2: #19222e;
+        --ink: #f3f4f6;
+        --muted: #9ca3af;
+        --line: #232f3e;
+        --accent: #14b8a6;
+        --accent-soft: #134e4a;
+        --accent-ink: #042f2e;
+        --amber: #fbbf24;
+        --amber-bg: #29200b;
+        --bad: #f87171;
+        --shadow: 0 12px 36px rgba(0, 0, 0, .45);
+      }
+    }
 
-/* Área principal 100% chat */
-.stage{flex:1;overflow-y:auto;display:flex;flex-direction:column}
-.chat-stream{
-  width:100%;max-width:780px;margin:0 auto;padding:20px 16px 12px;
-  display:flex;flex-direction:column;gap:16px;flex:1;
-}
-.welcome{
-  margin:auto 0;text-align:center;padding:24px 8px;
-  display:flex;flex-direction:column;align-items:center;gap:14px;
-}
-.welcome h1{margin:0;font-size:clamp(1.4rem,3vw,1.9rem);letter-spacing:-.02em}
-.welcome p{margin:0;color:var(--muted);max-width:460px;font-size:.94rem;line-height:1.5}
-.chips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;max-width:620px;margin-top:6px}
-.chip{
-  border:1px solid var(--line);background:var(--surface);color:var(--ink);
-  border-radius:999px;padding:8px 14px;font-size:.84rem;font-weight:500;cursor:pointer;
-  transition:border-color .15s,transform .1s;
-}
-.chip:hover{border-color:var(--accent);transform:translateY(-1px)}
+    * {
+      box-sizing: border-box
+    }
 
-/* Mensajes modernos */
-.msg{display:flex;flex-direction:column;gap:4px;max-width:88%;animation:fadeUp .18s ease-out}
-.msg.user{align-self:flex-end;align-items:flex-end}
-.msg.bot{align-self:flex-start;align-items:flex-start;max-width:94%}
-.bubble{
-  padding:12px 16px;border-radius:18px;line-height:1.58;font-size:.95rem;
-  white-space:pre-wrap;word-break:break-word;
-}
-.msg.user .bubble{
-  background:var(--accent);color:var(--accent-ink);border-bottom-right-radius:6px;
-}
-.msg.bot .bubble{
-  background:var(--surface);border:1px solid var(--line);border-bottom-left-radius:6px;
-  box-shadow:0 2px 10px rgba(0,0,0,.03);
-}
-.msg-meta{font-size:.72rem;color:var(--muted);font-family:ui-monospace,monospace;padding:0 4px}
+    html,
+    body {
+      height: 100%;
+      margin: 0
+    }
 
-.typing{display:inline-flex;gap:5px;padding:12px 16px;align-items:center}
-.typing span{width:7px;height:7px;border-radius:50%;background:var(--muted);animation:bounce 1.1s infinite ease-in-out}
-.typing span:nth-child(2){animation-delay:.15s}
-.typing span:nth-child(3){animation-delay:.3s}
-@keyframes bounce{0%,80%,100%{transform:scale(.7);opacity:.45}40%{transform:scale(1);opacity:1}}
-@keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+    body {
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
 
-/* Tarjeta de aprobación */
-.approval-card{
-  align-self:flex-start;width:100%;max-width:540px;
-  background:var(--amber-bg);border:1px solid color-mix(in srgb,var(--amber) 45%,transparent);
-  border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;
-}
-.approval-card h4{margin:0;font-size:.92rem;color:var(--amber);display:flex;align-items:center;gap:6px}
-.approval-card p{margin:0;font-size:.9rem;line-height:1.45}
-.approval-actions{display:flex;gap:8px}
-.btn{border:none;border-radius:10px;padding:9px 15px;font-weight:600;font-size:.86rem;cursor:pointer}
-.btn-primary{background:var(--accent);color:var(--accent-ink)}
-.btn-ghost{background:var(--surface);border:1px solid var(--line);color:var(--ink)}
-.btn:disabled{opacity:.5;cursor:not-allowed}
+    button,
+    input,
+    textarea {
+      font: inherit;
+      color: inherit
+    }
 
-/* Composer flotante */
-.composer-wrap{padding:10px 14px 14px;background:linear-gradient(to top,var(--bg) 75%,transparent)}
-.composer{
-  max-width:780px;margin:0 auto;display:flex;align-items:flex-end;gap:8px;
-  background:var(--surface);border:1px solid var(--line);border-radius:22px;
-  padding:8px 10px 8px 16px;box-shadow:var(--shadow);
-}
-.composer:focus-within{border-color:var(--accent)}
-.composer textarea{
-  flex:1;border:none;background:transparent;outline:none;resize:none;
-  max-height:140px;min-height:24px;line-height:1.45;font-size:.95rem;padding:6px 0;
-}
-.send-btn{
-  width:38px;height:38px;border-radius:50%;border:none;
-  background:var(--accent);color:var(--accent-ink);display:inline-flex;align-items:center;justify-content:center;
-  cursor:pointer;flex:0 0 auto;transition:opacity .15s;
-}
-.send-btn:disabled{opacity:.45;cursor:not-allowed}
-.mic-btn{
-  width:38px;height:38px;border-radius:50%;border:1px solid var(--line);
-  background:var(--surface2);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;
-  cursor:pointer;flex:0 0 auto;transition:background .15s,border-color .15s;
-}
-.mic-btn.recording{background:var(--bad);color:#fff;border-color:var(--bad);animation:pulse 1.1s infinite}
-@keyframes pulse{0%,100%{opacity:1}50%{opacity:.65}}
+    /* Top bar minimalista */
+    .topbar {
+      display: grid;
+      grid-template-columns: 44px 1fr 44px;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      background: color-mix(in srgb, var(--bg) 85%, transparent);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--line);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
 
-/* Drawers laterales nativos (<dialog>) */
-dialog.drawer{
-  margin:0;padding:0;border:none;background:transparent;
-  width:min(360px,88dvw);max-width:none;height:100dvh;max-height:none;
-  color:var(--ink);
-}
-dialog.drawer.left{inset:0 auto 0 0}
-dialog.drawer.right{inset:0 0 0 auto}
-dialog.drawer::backdrop{background:rgba(0,0,0,.45);backdrop-filter:blur(3px)}
-.drawer-sheet{
-  height:100%;background:var(--surface);border-right:1px solid var(--line);
-  display:flex;flex-direction:column;box-shadow:var(--shadow);
-}
-dialog.drawer.right .drawer-sheet{border-right:none;border-left:1px solid var(--line)}
-.drawer-head{
-  display:flex;align-items:center;justify-content:space-between;
-  padding:14px 16px;border-bottom:1px solid var(--line);
-}
-.drawer-head h2{margin:0;font-size:1rem;font-weight:700}
-.drawer-body{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:18px}
-.section-label{font-size:.75rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
-.panel-box{background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:12px}
-.file-item{
-  display:flex;justify-content:space-between;align-items:center;gap:8px;
-  padding:7px 0;border-bottom:1px solid var(--line);font-size:.82rem;font-family:ui-monospace,monospace;
-}
-.file-item:last-child{border-bottom:none}
-.file-item button{
-  border:1px solid var(--line);background:var(--surface);border-radius:8px;
-  padding:4px 9px;font-size:.76rem;cursor:pointer;
-}
-.field{
-  width:100%;padding:9px 10px;border-radius:10px;border:1px solid var(--line);
-  background:var(--surface);font-size:.84rem;font-family:ui-monospace,monospace;
-}
-.speed-opt{
-  display:flex;flex-direction:column;gap:8px;
-}
-.speed-card{
-  display:flex;flex-direction:column;gap:2px;text-align:left;padding:10px 12px;
-  border-radius:12px;border:1px solid var(--line);background:var(--surface);cursor:pointer;
-}
-.speed-card.active{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--surface))}
-.speed-card strong{font-size:.88rem}
-.speed-card span{font-size:.78rem;color:var(--muted)}
-</style>
+    .icon-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background .15s, border-color .15s;
+    }
+
+    .icon-btn:hover {
+      background: var(--surface2);
+      border-color: var(--accent)
+    }
+
+    .brand-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-width: 0
+    }
+
+    .brand-title {
+      font-weight: 700;
+      font-size: .96rem;
+      letter-spacing: -.01em;
+      display: flex;
+      align-items: center;
+      gap: 7px
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent)
+    }
+
+    .status-pill {
+      font-size: .74rem;
+      color: var(--muted);
+      font-family: ui-monospace, monospace;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+    }
+
+    /* Área principal 100% chat */
+    .stage {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column
+    }
+
+    .chat-stream {
+      width: 100%;
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 20px 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      flex: 1;
+    }
+
+    .welcome {
+      margin: auto 0;
+      text-align: center;
+      padding: 24px 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .welcome h1 {
+      margin: 0;
+      font-size: clamp(1.4rem, 3vw, 1.9rem);
+      letter-spacing: -.02em
+    }
+
+    .welcome p {
+      margin: 0;
+      color: var(--muted);
+      max-width: 460px;
+      font-size: .94rem;
+      line-height: 1.5
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      max-width: 620px;
+      margin-top: 6px
+    }
+
+    .chip {
+      border: 1px solid var(--line);
+      background: var(--surface);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-size: .84rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color .15s, transform .1s;
+    }
+
+    .chip:hover {
+      border-color: var(--accent);
+      transform: translateY(-1px)
+    }
+
+    /* Mensajes modernos */
+    .msg {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-width: 88%;
+      animation: fadeUp .18s ease-out
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      align-items: flex-end
+    }
+
+    .msg.bot {
+      align-self: flex-start;
+      align-items: flex-start;
+      max-width: 94%
+    }
+
+    .bubble {
+      padding: 12px 16px;
+      border-radius: 18px;
+      line-height: 1.58;
+      font-size: .95rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .msg.user .bubble {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-bottom-right-radius: 6px;
+    }
+
+    .msg.bot .bubble {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-bottom-left-radius: 6px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, .03);
+    }
+
+    .msg-meta {
+      font-size: .72rem;
+      color: var(--muted);
+      font-family: ui-monospace, monospace;
+      padding: 0 4px
+    }
+
+    .typing {
+      display: inline-flex;
+      gap: 5px;
+      padding: 12px 16px;
+      align-items: center
+    }
+
+    .typing span {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--muted);
+      animation: bounce 1.1s infinite ease-in-out
+    }
+
+    .typing span:nth-child(2) {
+      animation-delay: .15s
+    }
+
+    .typing span:nth-child(3) {
+      animation-delay: .3s
+    }
+
+    @keyframes bounce {
+
+      0%,
+      80%,
+      100% {
+        transform: scale(.7);
+        opacity: .45
+      }
+
+      40% {
+        transform: scale(1);
+        opacity: 1
+      }
+    }
+
+    @keyframes fadeUp {
+      from {
+        opacity: 0;
+        transform: translateY(6px)
+      }
+
+      to {
+        opacity: 1;
+        transform: none
+      }
+    }
+
+    /* Tarjeta de aprobación */
+    .approval-card {
+      align-self: flex-start;
+      width: 100%;
+      max-width: 540px;
+      background: var(--amber-bg);
+      border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .approval-card h4 {
+      margin: 0;
+      font-size: .92rem;
+      color: var(--amber);
+      display: flex;
+      align-items: center;
+      gap: 6px
+    }
+
+    .approval-card p {
+      margin: 0;
+      font-size: .9rem;
+      line-height: 1.45
+    }
+
+    .approval-actions {
+      display: flex;
+      gap: 8px
+    }
+
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 9px 15px;
+      font-weight: 600;
+      font-size: .86rem;
+      cursor: pointer
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-ink)
+    }
+
+    .btn-ghost {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      color: var(--ink)
+    }
+
+    .btn:disabled {
+      opacity: .5;
+      cursor: not-allowed
+    }
+
+    /* Composer flotante */
+    .composer-wrap {
+      padding: 10px 14px 14px;
+      background: linear-gradient(to top, var(--bg) 75%, transparent)
+    }
+
+    .composer {
+      max-width: 780px;
+      margin: 0 auto;
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      padding: 8px 10px 8px 16px;
+      box-shadow: var(--shadow);
+    }
+
+    .composer:focus-within {
+      border-color: var(--accent)
+    }
+
+    .composer textarea {
+      flex: 1;
+      border: none;
+      background: transparent;
+      outline: none;
+      resize: none;
+      max-height: 140px;
+      min-height: 24px;
+      line-height: 1.45;
+      font-size: .95rem;
+      padding: 6px 0;
+    }
+
+    .send-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: none;
+      background: var(--accent);
+      color: var(--accent-ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex: 0 0 auto;
+      transition: opacity .15s;
+    }
+
+    .send-btn:disabled {
+      opacity: .45;
+      cursor: not-allowed
+    }
+
+    .mic-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1px solid var(--line);
+      background: var(--surface2);
+      color: var(--ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex: 0 0 auto;
+      transition: background .15s, border-color .15s;
+    }
+
+    .mic-btn.recording {
+      background: var(--bad);
+      color: #fff;
+      border-color: var(--bad);
+      animation: pulse 1.1s infinite
+    }
+
+    @keyframes pulse {
+
+      0%,
+      100% {
+        opacity: 1
+      }
+
+      50% {
+        opacity: .65
+      }
+    }
+
+    /* Drawers laterales nativos (<dialog>) */
+    dialog.drawer {
+      margin: 0;
+      padding: 0;
+      border: none;
+      background: transparent;
+      width: min(360px, 88dvw);
+      max-width: none;
+      height: 100dvh;
+      max-height: none;
+      color: var(--ink);
+    }
+
+    dialog.drawer.left {
+      inset: 0 auto 0 0
+    }
+
+    dialog.drawer.right {
+      inset: 0 0 0 auto
+    }
+
+    dialog.drawer::backdrop {
+      background: rgba(0, 0, 0, .45);
+      backdrop-filter: blur(3px)
+    }
+
+    .drawer-sheet {
+      height: 100%;
+      background: var(--surface);
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      box-shadow: var(--shadow);
+    }
+
+    dialog.drawer.right .drawer-sheet {
+      border-right: none;
+      border-left: 1px solid var(--line)
+    }
+
+    .drawer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .drawer-head h2 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700
+    }
+
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px
+    }
+
+    .section-label {
+      font-size: .75rem;
+      font-weight: 700;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 8px
+    }
+
+    .panel-box {
+      background: var(--surface2);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px
+    }
+
+    .file-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 0;
+      border-bottom: 1px solid var(--line);
+      font-size: .82rem;
+      font-family: ui-monospace, monospace;
+    }
+
+    .file-item:last-child {
+      border-bottom: none
+    }
+
+    .file-item button {
+      border: 1px solid var(--line);
+      background: var(--surface);
+      border-radius: 8px;
+      padding: 4px 9px;
+      font-size: .76rem;
+      cursor: pointer;
+    }
+
+    .field {
+      width: 100%;
+      padding: 9px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      font-size: .84rem;
+      font-family: ui-monospace, monospace;
+    }
+
+    .speed-opt {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .speed-card {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      cursor: pointer;
+    }
+
+    .speed-card.active {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 12%, var(--surface))
+    }
+
+    .speed-card strong {
+      font-size: .88rem
+    }
+
+    .speed-card span {
+      font-size: .78rem;
+      color: var(--muted)
+    }
+  </style>
 </head>
+
 <body>
 
-<header class="topbar">
-  <button class="icon-btn" id="openLeftBtn" aria-label="Abrir workspace y memoria" aria-controls="drawerLeft" aria-expanded="false">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
-  </button>
-  <div class="brand-wrap">
-    <div class="brand-title"><span class="live-dot"></span> Asistente Core</div>
-    <div class="status-pill" id="statusBar">Conectando...</div>
-  </div>
-  <button class="icon-btn" id="openRightBtn" aria-label="Abrir configuración" aria-controls="drawerRight" aria-expanded="false">
-    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-  </button>
-</header>
+  <header class="topbar">
+    <button class="icon-btn" id="openLeftBtn" aria-label="Abrir workspace y memoria" aria-controls="drawerLeft"
+      aria-expanded="false">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round">
+        <line x1="4" y1="7" x2="20" y2="7" />
+        <line x1="4" y1="12" x2="20" y2="12" />
+        <line x1="4" y1="17" x2="20" y2="17" />
+      </svg>
+    </button>
+    <div class="brand-wrap">
+      <div class="brand-title"><span class="live-dot"></span> Asistente Core</div>
+      <div class="status-pill" id="statusBar">Conectando...</div>
+    </div>
+    <button class="icon-btn" id="openRightBtn" aria-label="Abrir configuración" aria-controls="drawerRight"
+      aria-expanded="false">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3" />
+        <path
+          d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+      </svg>
+    </button>
+  </header>
 
-<main class="stage" id="stage">
-  <div class="chat-stream" id="chatStream">
-    <div class="welcome" id="welcomeBox">
-      <h1>¿En qué trabajamos hoy?</h1>
-      <p>Pídeme lo que necesites directo desde el chat: gestionar tu carpeta <code>workspace/</code>, guardar notas o preferencias, o consultarme cualquier tema.</p>
-      <div class="chips">
-        <button class="chip" data-prompt="Qué archivos hay en el workspace">Ver archivos del workspace</button>
-        <button class="chip" data-prompt="Lee el archivo USER.md">Leer USER.md</button>
-        <button class="chip" data-prompt="Crea un word llamado resumen con: ## Resumen inicial\n- Punto uno">Crear Word (.docx)</button>
-        <button class="chip" data-prompt="Busca en internet Python FastAPI">Buscar en la web</button>
-        <button class="chip" data-prompt="Recuerda que prefiero respuestas breves">Guardar preferencia</button>
+  <main class="stage" id="stage">
+    <div class="chat-stream" id="chatStream">
+      <div class="welcome" id="welcomeBox">
+        <h1>¿En qué trabajamos hoy?</h1>
+        <p>Pídeme lo que necesites directo desde el chat: gestionar tu carpeta <code>workspace/</code>, guardar notas o
+          preferencias, o consultarme cualquier tema.</p>
+        <div class="chips">
+          <button class="chip" data-prompt="Qué archivos hay en el workspace">Ver archivos del workspace</button>
+          <button class="chip" data-prompt="Lee el archivo USER.md">Leer USER.md</button>
+          <button class="chip" data-prompt="Crea un word llamado resumen con: ## Resumen inicial\n- Punto uno">Crear
+            Word (.docx)</button>
+          <button class="chip" data-prompt="Busca en internet Python FastAPI">Buscar en la web</button>
+          <button class="chip" data-prompt="Recuerda que prefiero respuestas breves">Guardar preferencia</button>
+        </div>
       </div>
     </div>
+  </main>
+
+  <div class="composer-wrap">
+    <form class="composer" id="chatForm">
+      <textarea id="msgInput" rows="1" placeholder="Escribe una orden o pregunta..." required></textarea>
+      <button class="mic-btn" id="micBtn" type="button" aria-label="Grabar nota de voz"
+        title="Dictar por voz (Whisper)">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+          <line x1="12" y1="19" x2="12" y2="23" />
+          <line x1="8" y1="23" x2="16" y2="23" />
+        </svg>
+      </button>
+      <button class="send-btn" id="sendBtn" type="submit" aria-label="Enviar">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <line x1="22" y1="2" x2="11" y2="13" />
+          <polygon points="22 2 15 22 11 13 2 9 22 2" />
+        </svg>
+      </button>
+    </form>
   </div>
-</main>
 
-<div class="composer-wrap">
-  <form class="composer" id="chatForm">
-    <textarea id="msgInput" rows="1" placeholder="Escribe una orden o pregunta..." required></textarea>
-    <button class="mic-btn" id="micBtn" type="button" aria-label="Grabar nota de voz" title="Dictar por voz (Whisper)">
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
-    </button>
-    <button class="send-btn" id="sendBtn" type="submit" aria-label="Enviar">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-    </button>
-  </form>
-</div>
-
-<!-- Drawer izquierdo: Workspace + Memoria -->
-<dialog class="drawer left" id="drawerLeft" aria-label="Workspace y memoria">
-  <div class="drawer-sheet">
-    <div class="drawer-head">
-      <h2>Workspace &amp; Memoria</h2>
-      <button class="icon-btn" id="closeLeftBtn" aria-label="Cerrar panel" autofocus>✕</button>
-    </div>
-    <div class="drawer-body">
-      <div>
-        <div class="section-label">Archivos en workspace/</div>
-        <div class="panel-box" id="fileList">Cargando...</div>
+  <!-- Drawer izquierdo: Workspace + Memoria -->
+  <dialog class="drawer left" id="drawerLeft" aria-label="Workspace y memoria">
+    <div class="drawer-sheet">
+      <div class="drawer-head">
+        <h2>Workspace &amp; Memoria</h2>
+        <button class="icon-btn" id="closeLeftBtn" aria-label="Cerrar panel" autofocus>✕</button>
       </div>
-      <div>
-        <div class="section-label">Editor rápido sandbox</div>
-        <div class="panel-box" style="display:flex;flex-direction:column;gap:8px">
-          <input class="field" id="filePath" placeholder="Ej: notes/plan.md" />
-          <textarea class="field" id="fileContent" rows="5" placeholder="Contenido..."></textarea>
-          <div style="display:flex;gap:8px">
-            <button class="btn btn-primary" type="button" id="saveFileBtn">Guardar</button>
-            <button class="btn btn-ghost" type="button" id="refreshFilesBtn">Actualizar</button>
+      <div class="drawer-body">
+        <div>
+          <div class="section-label">Archivos en workspace/</div>
+          <div class="panel-box" id="fileList">Cargando...</div>
+        </div>
+        <div>
+          <div class="section-label">Editor rápido sandbox</div>
+          <div class="panel-box" style="display:flex;flex-direction:column;gap:8px">
+            <input class="field" id="filePath" placeholder="Ej: notes/plan.md" />
+            <textarea class="field" id="fileContent" rows="5" placeholder="Contenido..."></textarea>
+            <div style="display:flex;gap:8px">
+              <button class="btn btn-primary" type="button" id="saveFileBtn">Guardar</button>
+              <button class="btn btn-ghost" type="button" id="refreshFilesBtn">Actualizar</button>
+            </div>
           </div>
         </div>
-      </div>
-      <div>
-        <div class="section-label">Preferencias activas</div>
-        <div class="panel-box" id="prefList">Cargando...</div>
-      </div>
-    </div>
-  </div>
-</dialog>
-
-<!-- Drawer derecho: Configuración -->
-<dialog class="drawer right" id="drawerRight" aria-label="Configuración">
-  <div class="drawer-sheet">
-    <div class="drawer-head">
-      <h2>Configuración</h2>
-      <button class="icon-btn" id="closeRightBtn" aria-label="Cerrar configuración" autofocus>✕</button>
-    </div>
-    <div class="drawer-body">
-      <div>
-        <div class="section-label">Velocidad del modelo</div>
-        <div class="speed-opt">
-          <button class="speed-card" id="speedAutoBtn" type="button">
-            <strong>Auto (Z.ai → Groq)</strong>
-            <span>Usa Z.ai gratis permanente y escala a Groq si hay límite o demora.</span>
-          </button>
-          <button class="speed-card" id="speedFastBtn" type="button">
-            <strong>Modo Rápido (Groq &lt; 1s)</strong>
-            <span>Prioriza Groq (openai/gpt-oss-120b) para respuestas casi instantáneas.</span>
-          </button>
+        <div>
+          <div class="section-label">Preferencias activas</div>
+          <div class="panel-box" id="prefList">Cargando...</div>
         </div>
       </div>
-      <div>
-        <div class="section-label">Estado del sistema</div>
-        <div class="panel-box" id="healthDetails" style="font-size:.82rem;font-family:ui-monospace,monospace;line-height:1.6">Cargando...</div>
+    </div>
+  </dialog>
+
+  <!-- Drawer derecho: Configuración -->
+  <dialog class="drawer right" id="drawerRight" aria-label="Configuración">
+    <div class="drawer-sheet">
+      <div class="drawer-head">
+        <h2>Configuración</h2>
+        <button class="icon-btn" id="closeRightBtn" aria-label="Cerrar configuración" autofocus>✕</button>
       </div>
-      <div>
-        <button class="btn btn-ghost" id="clearChatBtn" type="button" style="width:100%">Limpiar vista del chat</button>
+      <div class="drawer-body">
+        <div>
+          <div class="section-label">Velocidad del modelo</div>
+          <div class="speed-opt">
+            <button class="speed-card" id="speedAutoBtn" type="button">
+              <strong>Auto (Z.ai → Groq)</strong>
+              <span>Usa Z.ai gratis permanente y escala a Groq si hay límite o demora.</span>
+            </button>
+            <button class="speed-card" id="speedFastBtn" type="button">
+              <strong>Modo Rápido (Groq &lt; 1s)</strong>
+              <span>Prioriza Groq (openai/gpt-oss-120b) para respuestas casi instantáneas.</span>
+            </button>
+          </div>
+        </div>
+        <div>
+          <div class="section-label">Estado del sistema</div>
+          <div class="panel-box" id="healthDetails"
+            style="font-size:.82rem;font-family:ui-monospace,monospace;line-height:1.6">Cargando...</div>
+        </div>
+        <div>
+          <button class="btn btn-ghost" id="clearChatBtn" type="button" style="width:100%">Limpiar vista del
+            chat</button>
+        </div>
       </div>
     </div>
-  </div>
-</dialog>
+  </dialog>
 
-<script>
-const USER_ID = "ronald";
-const DEVICE_ID = "pwa-web";
-const chatStream = document.getElementById("chatStream");
-const stage = document.getElementById("stage");
-const statusBar = document.getElementById("statusBar");
-const msgInput = document.getElementById("msgInput");
-const sendBtn = document.getElementById("sendBtn");
+  <script>
+    const USER_ID = "ronald";
+    const DEVICE_ID = "pwa-web";
+    const chatStream = document.getElementById("chatStream");
+    const stage = document.getElementById("stage");
+    const statusBar = document.getElementById("statusBar");
+    const msgInput = document.getElementById("msgInput");
+    const sendBtn = document.getElementById("sendBtn");
 
-const drawerLeft = document.getElementById("drawerLeft");
-const drawerRight = document.getElementById("drawerRight");
-const openLeftBtn = document.getElementById("openLeftBtn");
-const openRightBtn = document.getElementById("openRightBtn");
+    const drawerLeft = document.getElementById("drawerLeft");
+    const drawerRight = document.getElementById("drawerRight");
+    const openLeftBtn = document.getElementById("openLeftBtn");
+    const openRightBtn = document.getElementById("openRightBtn");
 
-function wireDrawer(dialog, openBtn, closeBtn, onOpen) {
-  openBtn.addEventListener("click", () => {
-    dialog.showModal();
-    openBtn.setAttribute("aria-expanded", "true");
-    if (onOpen) onOpen();
-  });
-  closeBtn.addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", () => openBtn.setAttribute("aria-expanded", "false"));
-  dialog.addEventListener("click", (e) => {
-    if (e.target === dialog) dialog.close();
-  });
-}
-wireDrawer(drawerLeft, openLeftBtn, document.getElementById("closeLeftBtn"), () => {
-  loadFiles();
-  loadPreferences();
-});
-wireDrawer(drawerRight, openRightBtn, document.getElementById("closeRightBtn"), checkHealth);
+    function wireDrawer(dialog, openBtn, closeBtn, onOpen) {
+      openBtn.addEventListener("click", () => {
+        dialog.showModal();
+        openBtn.setAttribute("aria-expanded", "true");
+        if (onOpen) onOpen();
+      });
+      closeBtn.addEventListener("click", () => dialog.close());
+      dialog.addEventListener("close", () => openBtn.setAttribute("aria-expanded", "false"));
+      dialog.addEventListener("click", (e) => {
+        if (e.target === dialog) dialog.close();
+      });
+    }
+    wireDrawer(drawerLeft, openLeftBtn, document.getElementById("closeLeftBtn"), () => {
+      loadFiles();
+      loadPreferences();
+    });
+    wireDrawer(drawerRight, openRightBtn, document.getElementById("closeRightBtn"), checkHealth);
 
-function hideWelcome() {
-  const w = document.getElementById("welcomeBox");
-  if (w) w.remove();
-}
+    function hideWelcome() {
+      const w = document.getElementById("welcomeBox");
+      if (w) w.remove();
+    }
 
-function addMsg(role, text, meta = "") {
-  hideWelcome();
-  const wrap = document.createElement("div");
-  wrap.className = "msg " + role;
-  const bubble = document.createElement("div");
-  bubble.className = "bubble";
-  bubble.textContent = text;
-  wrap.appendChild(bubble);
-  if (meta) {
-    const m = document.createElement("div");
-    m.className = "msg-meta";
-    m.textContent = meta;
-    wrap.appendChild(m);
-  }
-  chatStream.appendChild(wrap);
-  stage.scrollTop = stage.scrollHeight;
-  return wrap;
-}
+    function addMsg(role, text, meta = "") {
+      hideWelcome();
+      const wrap = document.createElement("div");
+      wrap.className = "msg " + role;
+      const bubble = document.createElement("div");
+      bubble.className = "bubble";
+      bubble.textContent = text;
+      wrap.appendChild(bubble);
+      if (meta) {
+        const m = document.createElement("div");
+        m.className = "msg-meta";
+        m.textContent = meta;
+        wrap.appendChild(m);
+      }
+      chatStream.appendChild(wrap);
+      stage.scrollTop = stage.scrollHeight;
+      return wrap;
+    }
 
-function addTyping() {
-  hideWelcome();
-  const wrap = document.createElement("div");
-  wrap.className = "msg bot";
-  wrap.innerHTML = `<div class="bubble typing"><span></span><span></span><span></span></div>`;
-  chatStream.appendChild(wrap);
-  stage.scrollTop = stage.scrollHeight;
-  return wrap;
-}
+    function addTyping() {
+      hideWelcome();
+      const wrap = document.createElement("div");
+      wrap.className = "msg bot";
+      wrap.innerHTML = `<div class="bubble typing"><span></span><span></span><span></span></div>`;
+      chatStream.appendChild(wrap);
+      stage.scrollTop = stage.scrollHeight;
+      return wrap;
+    }
 
-function addApprovalCard(run) {
-  hideWelcome();
-  const conf = (run.confirmations || []).find(c => c.status === "pending") || (run.confirmations || [])[0];
-  if (!conf) return;
-  const card = document.createElement("div");
-  card.className = "approval-card";
-  card.innerHTML = `
+    function addApprovalCard(run) {
+      hideWelcome();
+      const conf = (run.confirmations || []).find(c => c.status === "pending") || (run.confirmations || [])[0];
+      if (!conf) return;
+      const card = document.createElement("div");
+      card.className = "approval-card";
+      card.innerHTML = `
     <h4>Aprobación requerida</h4>
     <p></p>
     <div class="approval-actions">
       <button class="btn btn-primary" type="button">Aprobar</button>
       <button class="btn btn-ghost" type="button">Cancelar</button>
     </div>`;
-  card.querySelector("p").textContent = run.result_text || "Confirma esta acción para continuar.";
-  const [okBtn, cancelBtn] = card.querySelectorAll("button");
-  okBtn.onclick = async () => {
-    okBtn.disabled = cancelBtn.disabled = true;
-    statusBar.textContent = "Ejecutando acción aprobada...";
-    const res = await fetch(`/v1/confirmations/${conf.confirmation_id}/confirm`, {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({params_hash: conf.params_hash, device_id: DEVICE_ID})
-    });
-    const data = await res.json();
-    addMsg("bot", data.run?.result_text || JSON.stringify(data), `estado: ${data.run?.state || res.status}`);
-    checkHealth();
-  };
-  cancelBtn.onclick = async () => {
-    okBtn.disabled = cancelBtn.disabled = true;
-    await fetch(`/v1/runs/${run.run_id}/cancel`, {method: "POST"});
-    addMsg("bot", "Acción cancelada.");
-    checkHealth();
-  };
-  chatStream.appendChild(card);
-  stage.scrollTop = stage.scrollHeight;
-}
-
-function attachDownloadButton(wrap, dlUrl) {
-  if (!dlUrl) return;
-  const dlBtn = document.createElement("a");
-  dlBtn.href = dlUrl;
-  dlBtn.download = "";
-  dlBtn.className = "btn btn-primary";
-  dlBtn.style.cssText = "display:inline-block;text-decoration:none;margin-top:6px";
-  dlBtn.textContent = "Descargar archivo";
-  wrap.appendChild(dlBtn);
-}
-
-async function sendPrompt(text) {
-  const clean = text.trim();
-  if (!clean) return;
-  addMsg("user", clean);
-  sendBtn.disabled = true;
-  const typing = addTyping();
-  statusBar.textContent = "Pensando...";
-  const t0 = performance.now();
-  try {
-    const key = `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const r = await fetch("/v1/runs", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({user_id: USER_ID, device_id: DEVICE_ID, client_request_key: key, text: clean})
-    });
-    const raw = await r.text();
-    let run;
-    try {
-      run = JSON.parse(raw);
-    } catch {
-      throw new Error(`HTTP ${r.status}: ${raw.slice(0, 140)}`);
-    }
-    if (!r.ok) {
-      throw new Error(run.detail || `HTTP ${r.status}`);
-    }
-    typing.remove();
-    const dt = Math.round(performance.now() - t0);
-    if (run.state === "awaiting_confirmation" && (run.confirmations || []).length > 0) {
-      addApprovalCard(run);
-    } else {
-      const completedEv = (run.events || []).find(ev => ev.event_type === "run_completed");
-      const modelUsed = completedEv?.payload?.model ? ` · ${completedEv.payload.model}` : "";
-      const wrap = addMsg("bot", run.result_text || "(sin respuesta)", `${dt} ms${modelUsed}`);
-      const stepEv = [...(run.events || [])].reverse().find(ev => ev.event_type === "step_completed");
-      const dlUrl = stepEv?.payload?.receipt?.download_url || completedEv?.payload?.download_url;
-      attachDownloadButton(wrap, dlUrl);
-    }
-    checkHealth();
-  } catch (err) {
-    typing.remove();
-    addMsg("bot", "Error al conectar con el backend: " + err.message);
-    statusBar.textContent = "Sin conexión";
-  } finally {
-    sendBtn.disabled = false;
-    msgInput.focus();
-  }
-}
-
-document.getElementById("chatForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const val = msgInput.value;
-  msgInput.value = "";
-  msgInput.style.height = "auto";
-  sendPrompt(val);
-});
-
-msgInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) {
-    e.preventDefault();
-    document.getElementById("chatForm").requestSubmit();
-  }
-});
-
-msgInput.addEventListener("input", () => {
-  msgInput.style.height = "auto";
-  msgInput.style.height = Math.min(msgInput.scrollHeight, 140) + "px";
-});
-
-document.querySelectorAll(".chip").forEach(ch => {
-  ch.addEventListener("click", () => sendPrompt(ch.dataset.prompt));
-});
-
-async function checkHealth() {
-  try {
-    const r = await fetch("/v1/health");
-    const d = await r.json();
-    const modeLabel = d.speed_mode === "fast" ? "Rápido" : "Auto";
-    statusBar.textContent = `${modeLabel} · ${d.active_model || d.model}`;
-    document.getElementById("speedAutoBtn").classList.toggle("active", d.speed_mode !== "fast");
-    document.getElementById("speedFastBtn").classList.toggle("active", d.speed_mode === "fast");
-    document.getElementById("healthDetails").textContent =
-      `activo: ${d.active_model || d.model}\nprimario: ${d.model}\nfallback: ${d.fallback_model || "ninguno"}\nmodo: ${d.speed_mode}`;
-  } catch {
-    statusBar.textContent = "Sin conexión con /v1";
-  }
-}
-
-async function setSpeedMode(mode) {
-  await fetch("/v1/settings/speed", {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({mode})
-  });
-  checkHealth();
-}
-document.getElementById("speedAutoBtn").onclick = () => setSpeedMode("auto");
-document.getElementById("speedFastBtn").onclick = () => setSpeedMode("fast");
-document.getElementById("clearChatBtn").onclick = () => {
-  chatStream.innerHTML = "";
-  drawerRight.close();
-};
-
-async function loadFiles() {
-  const box = document.getElementById("fileList");
-  const r = await fetch("/v1/workspace/files");
-  const data = await r.json();
-  if (!data.items.length) { box.textContent = "Sin archivos aún."; return; }
-  box.innerHTML = "";
-  data.items.forEach(item => {
-    const row = document.createElement("div");
-    row.className = "file-item";
-    row.innerHTML = `<span>${item.path}</span><button type="button">Abrir</button>`;
-    row.querySelector("button").onclick = async () => {
-      const rr = await fetch(`/v1/workspace/files/read?path=${encodeURIComponent(item.path)}`);
-      const fd = await rr.json();
-      document.getElementById("filePath").value = fd.path;
-      document.getElementById("fileContent").value = fd.content;
-    };
-    box.appendChild(row);
-  });
-}
-
-document.getElementById("saveFileBtn").onclick = async () => {
-  const path = document.getElementById("filePath").value.trim();
-  const content = document.getElementById("fileContent").value;
-  if (!path) return;
-  await fetch("/v1/workspace/files/write", {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({path, content})
-  });
-  loadFiles();
-};
-document.getElementById("refreshFilesBtn").onclick = loadFiles;
-
-async function loadPreferences() {
-  const box = document.getElementById("prefList");
-  const r = await fetch(`/v1/memory/preferences?user_id=${USER_ID}`);
-  const data = await r.json();
-  if (!data.items.length) { box.textContent = "Sin preferencias guardadas."; return; }
-  box.innerHTML = data.items.map(p => `<div class="file-item"><span>${p.text}</span></div>`).join("");
-}
-
-async function loadHistory() {
-  try {
-    const r = await fetch(`/v1/runs?user_id=${USER_ID}&limit=25`);
-    if (!r.ok) return;
-    const data = await r.json();
-    const items = data.items || [];
-    if (!items.length) return;
-    items.forEach(item => {
-      addMsg("user", item.input_text);
-      const meta = item.model ? `${item.state} · ${item.model}` : item.state;
-      const wrap = addMsg("bot", item.result_text || "(sin respuesta)", meta);
-      attachDownloadButton(wrap, item.download_url);
-    });
-  } catch {}
-}
-
-let mediaRecorder = null;
-let audioChunks = [];
-const micBtn = document.getElementById("micBtn");
-micBtn.addEventListener("click", async () => {
-  if (mediaRecorder && mediaRecorder.state === "recording") {
-    mediaRecorder.stop();
-    return;
-  }
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    statusBar.textContent = "Micrófono no disponible en este navegador";
-    return;
-  }
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
-    audioChunks = [];
-    mediaRecorder = new MediaRecorder(stream);
-    mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
-    mediaRecorder.onstop = async () => {
-      micBtn.classList.remove("recording");
-      stream.getTracks().forEach(t => t.stop());
-      statusBar.textContent = "Transcribiendo audio...";
-      const blob = new Blob(audioChunks, {type: mediaRecorder.mimeType || "audio/webm"});
-      const form = new FormData();
-      form.append("file", blob, "voz.webm");
-      try {
-        const res = await fetch("/v1/audio/transcribe", {method: "POST", body: form});
+      card.querySelector("p").textContent = run.result_text || "Confirma esta acción para continuar.";
+      const [okBtn, cancelBtn] = card.querySelectorAll("button");
+      okBtn.onclick = async () => {
+        okBtn.disabled = cancelBtn.disabled = true;
+        statusBar.textContent = "Ejecutando acción aprobada...";
+        const res = await fetch(`/v1/confirmations/${conf.confirmation_id}/confirm`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ params_hash: conf.params_hash, device_id: DEVICE_ID })
+        });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-        if (data.text) {
-          msgInput.value = (msgInput.value ? msgInput.value + " " : "") + data.text;
-          msgInput.focus();
-        }
-      } catch (err) {
-        addMsg("bot", "Error al transcribir audio: " + err.message);
-      } finally {
+        addMsg("bot", data.run?.result_text || JSON.stringify(data), `estado: ${data.run?.state || res.status}`);
         checkHealth();
-      }
-    };
-    micBtn.classList.add("recording");
-    statusBar.textContent = "Grabando voz... (toca para detener)";
-    mediaRecorder.start();
-  } catch (err) {
-    statusBar.textContent = "Permiso de micrófono denegado";
-  }
-});
+      };
+      cancelBtn.onclick = async () => {
+        okBtn.disabled = cancelBtn.disabled = true;
+        await fetch(`/v1/runs/${run.run_id}/cancel`, { method: "POST" });
+        addMsg("bot", "Acción cancelada.");
+        checkHealth();
+      };
+      chatStream.appendChild(card);
+      stage.scrollTop = stage.scrollHeight;
+    }
 
-checkHealth();
-loadHistory();
-</script>
+    function attachDownloadButton(wrap, dlUrl) {
+      if (!dlUrl) return;
+      const dlBtn = document.createElement("a");
+      dlBtn.href = dlUrl;
+      dlBtn.download = "";
+      dlBtn.className = "btn btn-primary";
+      dlBtn.style.cssText = "display:inline-block;text-decoration:none;margin-top:6px";
+      dlBtn.textContent = "Descargar archivo";
+      wrap.appendChild(dlBtn);
+    }
+
+    async function sendPrompt(text) {
+      const clean = text.trim();
+      if (!clean) return;
+      addMsg("user", clean);
+      sendBtn.disabled = true;
+      const typing = addTyping();
+      statusBar.textContent = "Pensando...";
+      const t0 = performance.now();
+      try {
+        const key = `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const r = await fetch("/v1/runs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user_id: USER_ID, device_id: DEVICE_ID, client_request_key: key, text: clean })
+        });
+        const raw = await r.text();
+        let run;
+        try {
+          run = JSON.parse(raw);
+        } catch {
+          throw new Error(`HTTP ${r.status}: ${raw.slice(0, 140)}`);
+        }
+        if (!r.ok) {
+          throw new Error(run.detail || `HTTP ${r.status}`);
+        }
+        typing.remove();
+        const dt = Math.round(performance.now() - t0);
+        if (run.state === "awaiting_confirmation" && (run.confirmations || []).length > 0) {
+          addApprovalCard(run);
+        } else {
+          const completedEv = (run.events || []).find(ev => ev.event_type === "run_completed");
+          const modelUsed = completedEv?.payload?.model ? ` · ${completedEv.payload.model}` : "";
+          const wrap = addMsg("bot", run.result_text || "(sin respuesta)", `${dt} ms${modelUsed}`);
+          const stepEv = [...(run.events || [])].reverse().find(ev => ev.event_type === "step_completed");
+          const dlUrl = stepEv?.payload?.receipt?.download_url || completedEv?.payload?.download_url;
+          attachDownloadButton(wrap, dlUrl);
+        }
+        checkHealth();
+      } catch (err) {
+        typing.remove();
+        addMsg("bot", "Error al conectar con el backend: " + err.message);
+        statusBar.textContent = "Sin conexión";
+      } finally {
+        sendBtn.disabled = false;
+        msgInput.focus();
+      }
+    }
+
+    document.getElementById("chatForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = msgInput.value;
+      msgInput.value = "";
+      msgInput.style.height = "auto";
+      sendPrompt(val);
+    });
+
+    msgInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        document.getElementById("chatForm").requestSubmit();
+      }
+    });
+
+    msgInput.addEventListener("input", () => {
+      msgInput.style.height = "auto";
+      msgInput.style.height = Math.min(msgInput.scrollHeight, 140) + "px";
+    });
+
+    document.querySelectorAll(".chip").forEach(ch => {
+      ch.addEventListener("click", () => sendPrompt(ch.dataset.prompt));
+    });
+
+    async function checkHealth() {
+      try {
+        const r = await fetch("/v1/health");
+        const d = await r.json();
+        const modeLabel = d.speed_mode === "fast" ? "Rápido" : "Auto";
+        statusBar.textContent = `${modeLabel} · ${d.active_model || d.model}`;
+        document.getElementById("speedAutoBtn").classList.toggle("active", d.speed_mode !== "fast");
+        document.getElementById("speedFastBtn").classList.toggle("active", d.speed_mode === "fast");
+        document.getElementById("healthDetails").textContent =
+          `activo: ${d.active_model || d.model}\nprimario: ${d.model}\nfallback: ${d.fallback_model || "ninguno"}\nmodo: ${d.speed_mode}`;
+      } catch {
+        statusBar.textContent = "Sin conexión con /v1";
+      }
+    }
+
+    async function setSpeedMode(mode) {
+      await fetch("/v1/settings/speed", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode })
+      });
+      checkHealth();
+    }
+    document.getElementById("speedAutoBtn").onclick = () => setSpeedMode("auto");
+    document.getElementById("speedFastBtn").onclick = () => setSpeedMode("fast");
+    document.getElementById("clearChatBtn").onclick = () => {
+      chatStream.innerHTML = "";
+      drawerRight.close();
+    };
+
+    async function loadFiles() {
+      const box = document.getElementById("fileList");
+      const r = await fetch("/v1/workspace/files");
+      const data = await r.json();
+      if (!data.items.length) { box.textContent = "Sin archivos aún."; return; }
+      box.innerHTML = "";
+      data.items.forEach(item => {
+        const row = document.createElement("div");
+        row.className = "file-item";
+        row.innerHTML = `<span>${item.path}</span><button type="button">Abrir</button>`;
+        row.querySelector("button").onclick = async () => {
+          const rr = await fetch(`/v1/workspace/files/read?path=${encodeURIComponent(item.path)}`);
+          const fd = await rr.json();
+          document.getElementById("filePath").value = fd.path;
+          document.getElementById("fileContent").value = fd.content;
+        };
+        box.appendChild(row);
+      });
+    }
+
+    document.getElementById("saveFileBtn").onclick = async () => {
+      const path = document.getElementById("filePath").value.trim();
+      const content = document.getElementById("fileContent").value;
+      if (!path) return;
+      await fetch("/v1/workspace/files/write", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path, content })
+      });
+      loadFiles();
+    };
+    document.getElementById("refreshFilesBtn").onclick = loadFiles;
+
+    async function loadPreferences() {
+      const box = document.getElementById("prefList");
+      const r = await fetch(`/v1/memory/preferences?user_id=${USER_ID}`);
+      const data = await r.json();
+      if (!data.items.length) { box.textContent = "Sin preferencias guardadas."; return; }
+      box.innerHTML = data.items.map(p => `<div class="file-item"><span>${p.text}</span></div>`).join("");
+    }
+
+    async function loadHistory() {
+      try {
+        const r = await fetch(`/v1/runs?user_id=${USER_ID}&limit=25`);
+        if (!r.ok) return;
+        const data = await r.json();
+        const items = data.items || [];
+        if (!items.length) return;
+        items.forEach(item => {
+          addMsg("user", item.input_text);
+          const meta = item.model ? `${item.state} · ${item.model}` : item.state;
+          const wrap = addMsg("bot", item.result_text || "(sin respuesta)", meta);
+          attachDownloadButton(wrap, item.download_url);
+        });
+      } catch { }
+    }
+
+    let mediaRecorder = null;
+    let audioChunks = [];
+    const micBtn = document.getElementById("micBtn");
+    micBtn.addEventListener("click", async () => {
+      if (mediaRecorder && mediaRecorder.state === "recording") {
+        mediaRecorder.stop();
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        statusBar.textContent = "Micrófono no disponible en este navegador";
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioChunks = [];
+        mediaRecorder = new MediaRecorder(stream);
+        mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+        mediaRecorder.onstop = async () => {
+          micBtn.classList.remove("recording");
+          stream.getTracks().forEach(t => t.stop());
+          statusBar.textContent = "Transcribiendo audio...";
+          const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || "audio/webm" });
+          const form = new FormData();
+          form.append("file", blob, "voz.webm");
+          try {
+            const res = await fetch("/v1/audio/transcribe", { method: "POST", body: form });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+            if (data.text) {
+              msgInput.value = (msgInput.value ? msgInput.value + " " : "") + data.text;
+              msgInput.focus();
+            }
+          } catch (err) {
+            addMsg("bot", "Error al transcribir audio: " + err.message);
+          } finally {
+            checkHealth();
+          }
+        };
+        micBtn.classList.add("recording");
+        statusBar.textContent = "Grabando voz... (toca para detener)";
+        mediaRecorder.start();
+      } catch (err) {
+        statusBar.textContent = "Permiso de micrófono denegado";
+      }
+    });
+
+    checkHealth();
+    loadHistory();
+  </script>
 </body>
+
 </html>

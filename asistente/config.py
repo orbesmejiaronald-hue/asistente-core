@@ -25,6 +25,7 @@ class Settings:
     llm_fallback_api_key: str = ""
     llm_thinking_disabled: bool = True
     llm_timeout_seconds: float = 15.0
+    tavily_api_key: str = ""
     allow_external_api: bool = False
     external_spend_cap_usd: float = 0.0
     max_steps_per_run: int = 3
@@ -85,6 +86,7 @@ def load_settings(env_file: str | Path | None = None) -> Settings:
         llm_fallback_api_key=_get("ASISTENTE_LLM_FALLBACK_API_KEY", ""),
         llm_thinking_disabled=_get("ASISTENTE_LLM_THINKING_DISABLED", "1").strip().lower() in {"1", "true", "yes", "si"},
         llm_timeout_seconds=float(_get("ASISTENTE_LLM_TIMEOUT_SECONDS", "15")),
+        tavily_api_key=_get("ASISTENTE_TAVILY_API_KEY", "").strip(),
         allow_external_api=_get("ASISTENTE_ALLOW_EXTERNAL_API", "0").strip().lower() in {"1", "true", "yes", "si"},
         external_spend_cap_usd=float(_get("ASISTENTE_EXTERNAL_SPEND_CAP_USD", "0")),
         max_steps_per_run=int(_get("ASISTENTE_MAX_STEPS_PER_RUN", "3")),

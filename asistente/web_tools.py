@@ -114,6 +114,28 @@ class _TextExtractor(HTMLParser):
             self.text_parts.append(data)
 
 
+def parse_tavily_search_json(
+    payload: dict[str, Any],
+    limit: int = 5,
+) -> list[dict[str, str]]:
+    """Convierte la respuesta JSON de Tavily Search API en resultados limpios."""
+    hits = payload.get("results") or []
+    results: list[dict[str, str]] = []
+    for hit in hits[: max(1, limit)]:
+        url = str(hit.get("url", "")).strip()
+        title = str(hit.get("title", "")).strip() or url
+        content = re.sub(r"\s+", " ", str(hit.get("content", ""))).strip()
+        if url.startswith(("http://", "https://")):
+            results.append(
+                {
+                    "title": title,
+                    "url": url,
+                    "snippet": content[:320],
+                }
+            )
+    return results
+
+
 def parse_wikipedia_search_json(
     payload: dict[str, Any],
     lang: str = "es",
@@ -210,11 +232,59 @@ def _search_wikipedia_lang(query: str, lang: str, limit: int, timeout: float) ->
     return parse_wikipedia_search_json(payload, lang=lang, limit=limit)
 
 
-def web_search(query: str, limit: int = 5, timeout: float = 12.0) -> list[dict[str, str]]:
-    """Busca usando la API JSON oficial de Wikipedia (ES con respaldo EN, sin CAPTCHA)."""
+def _search_tavily(
+    query: str,
+    api_key: str,
+    limit: int,
+    timeout: float,
+) -> list[dict[str, str]]:
+    api_url = "https://api.tavily.com/search"
+    _validate_public_url(api_url)
+    body = json.dumps(
+        {
+            "query": query,
+            "search_depth": "basic",
+            "max_results": max(1, min(limit, 10)),
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        api_url,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": f"Bearer {api_key.strip()}",
+            "User-Agent": "asistente-core/1.0",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise WebToolError(f"HTTP {exc.code} al consultar Tavily: {exc.reason}") from exc
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        raise WebToolError(f"Error en búsqueda Tavily: {exc}") from exc
+    return parse_tavily_search_json(payload, limit=limit)
+
+
+def web_search(
+    query: str,
+    limit: int = 5,
+    timeout: float = 12.0,
+    tavily_api_key: str = "",
+) -> list[dict[str, str]]:
+    """Busca en la web abierta con Tavily si hay API key, con respaldo automático a Wikipedia."""
     clean_q = query.strip()
     if not clean_q:
         raise WebToolError("La consulta de búsqueda no puede estar vacía.")
+    if tavily_api_key.strip():
+        try:
+            tavily_results = _search_tavily(clean_q, tavily_api_key, limit=limit, timeout=timeout)
+            if tavily_results:
+                return tavily_results
+        except WebToolError:
+            pass
     results = _search_wikipedia_lang(clean_q, lang="es", limit=limit, timeout=timeout)
     if not results:
         results = _search_wikipedia_lang(clean_q, lang="en", limit=limit, timeout=timeout)

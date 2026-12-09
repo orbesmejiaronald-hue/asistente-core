@@ -92,3 +92,4 @@ def transcribe_audio_groq(
         raise AudioToolError(f"HTTP {exc.code} al transcribir audio: {detail or exc.reason}") from exc
     except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
         raise AudioToolError(f"Error de red al transcribir audio: {exc}") from exc
+

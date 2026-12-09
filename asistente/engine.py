@@ -247,7 +247,12 @@ class AssistantEngine:
                         }
                     )
                     for tc in llm_resp.tool_calls:
-                        res = execute_safe_agent_tool(tc.name, tc.arguments, self.sandbox)
+                        res = execute_safe_agent_tool(
+                            tc.name,
+                            tc.arguments,
+                            self.sandbox,
+                            tavily_api_key=self.settings.tavily_api_key,
+                        )
                         tools_used.append(tc.name)
                         last_tool_result = res
                         if res.get("download_url"):
@@ -527,7 +532,11 @@ class AssistantEngine:
         if skill == "web.search":
             query = str(params["query"])
             try:
-                results = web_search(query, limit=5)
+                results = web_search(
+                    query,
+                    limit=5,
+                    tavily_api_key=self.settings.tavily_api_key,
+                )
                 if results:
                     lines = [
                         f"{idx}. {item['title']}\n   {item['url']}"

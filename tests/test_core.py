@@ -875,6 +875,57 @@ class TestAssistantCore(unittest.TestCase):
             self.assertEqual(aud.status_code, 400)
             self.assertIn("Groq", aud.json()["detail"])
 
+    def test_18_tavily_web_search_and_fallback(self) -> None:
+        from unittest.mock import patch
+        from asistente.web_tools import WebToolError, parse_tavily_search_json, web_search
+
+        tavily_payload = {
+            "results": [
+                {
+                    "title": "Precio dólar hoy",
+                    "url": "https://www.bcentral.example/dolar",
+                    "content": "Cotización actualizada del día.",
+                }
+            ]
+        }
+        parsed = parse_tavily_search_json(tavily_payload, limit=5)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["url"], "https://www.bcentral.example/dolar")
+        self.assertEqual(parsed[0]["snippet"], "Cotización actualizada del día.")
+
+        # Si Tavily falla, debe caer limpiamente al respaldo de Wikipedia sin explotar
+        with (
+            patch("asistente.web_tools._search_tavily", side_effect=WebToolError("429")),
+            patch(
+                "asistente.web_tools._search_wikipedia_lang",
+                return_value=[{"title": "Respaldo", "url": "https://es.wikipedia.org/wiki/Respaldo", "snippet": "ok"}],
+            ),
+        ):
+            res = web_search("clima hoy", tavily_api_key="tvly-demo")
+            self.assertEqual(res[0]["title"], "Respaldo")
+
+        try:
+            from fastapi.testclient import TestClient
+            from asistente.api import create_app
+        except Exception as exc:
+            self.skipTest(f"Dependencia no disponible en este intérprete: {exc}")
+
+        with TestClient(
+            create_app(Settings(db_path=str(self.tmp_path / "t18a.db"), workspace_dir=str(self.tmp_path / "ws18a")))
+        ) as c_no_key:
+            self.assertEqual(c_no_key.get("/v1/health").json()["web_search_provider"], "wikipedia")
+
+        with TestClient(
+            create_app(
+                Settings(
+                    db_path=str(self.tmp_path / "t18b.db"),
+                    workspace_dir=str(self.tmp_path / "ws18b"),
+                    tavily_api_key="tvly-test-key",
+                )
+            )
+        ) as c_with_key:
+            self.assertEqual(c_with_key.get("/v1/health").json()["web_search_provider"], "tavily")
+
 
 if __name__ == "__main__":
     unittest.main()
