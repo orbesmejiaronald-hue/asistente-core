@@ -380,7 +380,7 @@ def route_request(
         return RouteDecision(
             route="direct",
             skill="web.browse_js",
-            params={"url": "https://es.wikipedia.org", "take_screenshot": True},
+            params={"url": "https://example.com", "take_screenshot": True},
             effect_class="read",
             reason="direct_open_live_browser",
         )
