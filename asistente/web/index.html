@@ -841,6 +841,18 @@ ah
 
     function attachDownloadButton(wrap, dlUrl) {
       if (!dlUrl) return;
+      if (dlUrl.toLowerCase().includes(".png")) {
+        const link = document.createElement("a");
+        link.href = dlUrl;
+        link.target = "_blank";
+        link.rel = "noopener";
+        const img = document.createElement("img");
+        img.src = dlUrl;
+        img.alt = "Captura del navegador";
+        img.style.cssText = "max-width:100%;border-radius:12px;margin-top:8px;border:1px solid var(--line);display:block";
+        link.appendChild(img);
+        wrap.appendChild(link);
+      }
       const dlBtn = document.createElement("a");
       dlBtn.href = dlUrl;
       dlBtn.download = "";

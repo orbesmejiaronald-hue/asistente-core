@@ -926,6 +926,53 @@ class TestAssistantCore(unittest.TestCase):
         ) as c_with_key:
             self.assertEqual(c_with_key.get("/v1/health").json()["web_search_provider"], "tavily")
 
+    def test_19_playwright_js_browser_and_ssrf(self) -> None:
+        from asistente.browser_tools import BrowserToolError, _find_browser_executable, browse_js_page
+        from asistente.sandbox import WorkspaceSandbox
+
+        sb = WorkspaceSandbox(self.tmp_path / "ws19")
+        with self.assertRaises(BrowserToolError):
+            browse_js_page("http://127.0.0.1:8000", sb)
+
+        if not _find_browser_executable():
+            self.skipTest("Chrome/Chromium no instalado en este entorno")
+
+        try:
+            from fastapi.testclient import TestClient
+            from asistente.api import create_app
+        except Exception as exc:
+            self.skipTest(f"Dependencia no disponible en este intérprete: {exc}")
+
+        cfg = Settings(
+            db_path=str(self.tmp_path / "p19.db"),
+            workspace_dir=str(self.tmp_path / "ws19_api"),
+            llm_backend="mock",
+        )
+        app = create_app(cfg)
+        with TestClient(app) as client:
+            health = client.get("/v1/health").json()
+            self.assertTrue(health["browser_js_available"])
+
+            res = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "p19-shot-1",
+                    "text": "Toma captura de https://example.com",
+                },
+            )
+            self.assertEqual(res.status_code, 200)
+            body = res.json()
+            self.assertEqual(body["state"], "completed")
+            self.assertIn("Example Domain", body["result_text"])
+            step_ev = [e for e in body["events"] if e["event_type"] == "step_completed"][0]
+            dl_url = step_ev["payload"]["receipt"]["download_url"]
+            self.assertIsNotNone(dl_url)
+            dl = client.get(dl_url)
+            self.assertEqual(dl.status_code, 200)
+            self.assertTrue(dl.content.startswith(b"\x89PNG"))
+
 
 if __name__ == "__main__":
     unittest.main()

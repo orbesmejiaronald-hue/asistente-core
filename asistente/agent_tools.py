@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .browser_tools import BrowserToolError, browse_js_page
 from .doc_tools import create_docx
 from .sandbox import SandboxError, WorkspaceSandbox
 from .web_tools import WebToolError, web_read, web_search
@@ -98,6 +99,21 @@ AGENT_TOOLS_SCHEMA: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "web_browse_js",
+            "description": "Abre una página web pública en un navegador Chrome real con JavaScript (ideal para páginas dinámicas/SPA o para tomar captura de pantalla PNG).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "URL HTTP(S) pública a abrir."},
+                    "take_screenshot": {"type": "boolean", "description": "True si el usuario pide captura de pantalla."},
+                },
+                "required": ["url"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "workspace_delete",
             "description": "Elimina un archivo del workspace (dispara tarjeta de confirmación para el usuario).",
             "parameters": {
@@ -162,7 +178,16 @@ def execute_safe_agent_tool(
             }
         if name == "web_read":
             return {"ok": True, **web_read(str(args.get("url", "")))}
+        if name == "web_browse_js":
+            return {
+                "ok": True,
+                **browse_js_page(
+                    str(args.get("url", "")),
+                    sandbox,
+                    take_screenshot=bool(args.get("take_screenshot", False)),
+                ),
+            }
         return {"ok": False, "error": f"Herramienta no soportada: {name}"}
-    except (SandboxError, WebToolError, ValueError) as exc:
+    except (SandboxError, WebToolError, BrowserToolError, ValueError) as exc:
         return {"ok": False, "error": str(exc)}
 

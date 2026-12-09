@@ -371,6 +371,23 @@ def route_request(
             reason="direct_skills_read",
         )
 
+    # 3i0. Navegador real con JavaScript (Playwright bajo demanda)
+    m_browse_js = re.match(
+        r"^[¿¡\s]*(?:(?:toma|haz|saca)(?:\s+una)?\s+captura(?:\s+de\s+pantalla)?(?:\s+de)?|(?:navega|navegar|visita|visitar|abre\s+en\s+(?:el\s+)?navegador|captura(?:\s+de)?))(?:\s+(?:en|la\s+p[aá]gina|la\s+url|el\s+sitio))?\s+(https?://\S+)\s*[?.!]*$",
+        raw.strip(),
+        flags=re.IGNORECASE,
+    )
+    if m_browse_js:
+        url = m_browse_js.group(1).rstrip(").,;!?\"'")
+        take_shot = bool(re.search(r"\b(?:captura|screenshot)\b", norm))
+        return RouteDecision(
+            route="direct",
+            skill="web.browse_js",
+            params={"url": url, "take_screenshot": take_shot},
+            effect_class="read",
+            reason="direct_web_browse_js",
+        )
+
     # 3i. Navegador Modo 2: leer o resumir una página URL pública
     m_web_read = re.match(
         r"^[¿¡\s]*(?:(resume|resumir|resumen\s+de)|(?:lee|leer|abre|abrir|muestra|mu[eé]strame|ver))(?:\s+(?:la\s+p[aá]gina|la\s+url|el\s+enlace|la\s+web))?\s+(https?://\S+)\s*[?.!]*$",

@@ -12,6 +12,7 @@ from .agent_tools import (
     DESTRUCTIVE_TOOL_MAP,
     execute_safe_agent_tool,
 )
+from .browser_tools import BrowserToolError, browse_js_page
 from .config import Settings
 from .doc_tools import create_docx
 from .exec_tools import ExecToolError, run_sandbox_command
@@ -59,9 +60,10 @@ class AssistantEngine:
     SYSTEM_PROMPT = (
         "Eres un asistente personal en español con herramientas reales sobre un workspace Linux sandbox. "
         "Tienes herramientas reales para crear documentos Word (.docx) con docs_create_docx, leer/escribir/listar "
-        "archivos del workspace, buscar y leer páginas web, y ejecutar comandos. "
-        "Cuando el usuario te pida crear un Word, archivo o buscar en internet, USA las herramientas directamente; "
-        "nunca digas que no puedes crear o descargar archivos. "
+        "archivos del workspace, buscar y leer páginas web (web_search, web_read), navegar páginas con JavaScript "
+        "y tomar capturas de pantalla (web_browse_js), y ejecutar comandos. "
+        "Cuando el usuario te pida crear un Word, archivo, buscar en internet o navegar/capturar una web, USA las "
+        "herramientas directamente; nunca digas que no puedes crear o descargar archivos. "
         "Responde con claridad, precisión y sin inventar datos. Si el usuario pide brevedad, responde en pocas palabras."
     )
 
@@ -590,6 +592,39 @@ class AssistantEngine:
                     step_id=step_id,
                     receipt={"action": "web.read", "url": url, "error": str(exc)},
                     result_text=f"No se pudo leer la página: {exc}",
+                )
+            return
+
+        if skill == "web.browse_js":
+            url = str(params["url"])
+            take_shot = bool(params.get("take_screenshot", False))
+            try:
+                page = browse_js_page(url, self.sandbox, take_screenshot=take_shot)
+                suffix = "\n\n[Texto truncado]" if page["truncated"] else ""
+                shot_note = (
+                    f"\n\nCaptura guardada en '{page['screenshot_path']}'."
+                    if page.get("screenshot_path")
+                    else ""
+                )
+                out_text = f"{page['title']} ({page['url']}):\n\n{page['text']}{suffix}{shot_note}"
+                self.storage.complete_read_step(
+                    run_id=run_id,
+                    step_id=step_id,
+                    receipt={
+                        "action": "web.browse_js",
+                        "url": page["url"],
+                        "title": page["title"],
+                        "screenshot_path": page.get("screenshot_path"),
+                        "download_url": page.get("download_url"),
+                    },
+                    result_text=out_text,
+                )
+            except BrowserToolError as exc:
+                self.storage.complete_read_step(
+                    run_id=run_id,
+                    step_id=step_id,
+                    receipt={"action": "web.browse_js", "url": url, "error": str(exc)},
+                    result_text=f"No se pudo abrir en el navegador: {exc}",
                 )
             return
 

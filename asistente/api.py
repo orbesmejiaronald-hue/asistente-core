@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .audio_tools import AudioToolError, transcribe_audio_groq
+from .browser_tools import _find_browser_executable
 from .config import Settings, load_settings
 from .engine import AssistantEngine
 from .llm import FallbackLLMClient, build_llm_client
@@ -100,6 +101,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "active_model": active_model,
             "speed_mode": speed_mode,
             "web_search_provider": "tavily" if cfg.tavily_api_key else "wikipedia",
+            "browser_js_available": bool(_find_browser_executable()),
             "workspace_dir": str(sandbox.root),
             "db_path": cfg.db_path,
         }
