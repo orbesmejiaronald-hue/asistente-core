@@ -50,6 +50,25 @@ def _find_browser_executable() -> str | None:
     return None
 
 
+def _normalize_url(url: str) -> str:
+    raw = url.strip()
+    if raw and "://" not in raw and not raw.lower().startswith("file:"):
+        return f"https://{raw}"
+    return raw
+
+
+def _save_screenshot_file(sandbox: WorkspaceSandbox, final_url: str, png_bytes: bytes) -> tuple[str, str]:
+    parsed = urllib.parse.urlparse(final_url)
+    slug = re.sub(r"[^a-z0-9]+", "_", (parsed.hostname or "pagina").lower()).strip("_") or "pagina"
+    ts = int(time.time())
+    rel_path = f"screenshots/{slug}_{ts}.png"
+    target = sandbox._resolve_safe(rel_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(png_bytes)
+    rel = target.relative_to(sandbox.root).as_posix()
+    return rel, f"/v1/workspace/files/download?path={urllib.parse.quote(rel)}"
+
+
 def browse_js_page(
     url: str,
     sandbox: WorkspaceSandbox,
@@ -60,7 +79,7 @@ def browse_js_page(
 ) -> dict[str, Any]:
     """Abre una URL pública en Chrome headless real (ejecutando JavaScript) y la cierra al terminar."""
     try:
-        safe_url = _validate_public_url(url)
+        safe_url = _validate_public_url(_normalize_url(url))
     except WebToolError as exc:
         raise BrowserToolError(str(exc)) from exc
 
@@ -248,7 +267,21 @@ class InteractiveBrowserManager:
                     self._url = final_url
                     self._title = (p.title() or final_url).strip()
                     self._last_activity = time.time()
-                    box["value"] = self.status()
+                    out = self.status()
+                    if kwargs.get("include_text"):
+                        max_c = int(kwargs.get("max_chars", 3500))
+                        body_text = (p.inner_text("body") or "").strip()
+                        lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in body_text.splitlines()]
+                        compact = "\n".join(ln for ln in lines if ln)
+                        out["text"] = compact[:max_c]
+                        out["truncated"] = len(compact) > max_c
+                    sb = kwargs.get("screenshot_sandbox")
+                    if sb is not None:
+                        png_bytes = p.screenshot(type="png", full_page=False)
+                        rel, dl_url = _save_screenshot_file(sb, final_url, png_bytes)
+                        out["screenshot_path"] = rel
+                        out["download_url"] = dl_url
+                    box["value"] = out
                 elif cmd == "action":
                     if not self._active or page is None:
                         raise BrowserToolError("No hay una sesión de navegador abierta.")
@@ -319,12 +352,26 @@ class InteractiveBrowserManager:
             "available": bool(_find_browser_executable()),
         }
 
-    def open_url(self, url: str) -> dict[str, Any]:
+    def open_url(
+        self,
+        url: str,
+        *,
+        include_text: bool = False,
+        max_chars: int = 3500,
+        screenshot_sandbox: WorkspaceSandbox | None = None,
+    ) -> dict[str, Any]:
+        norm = _normalize_url(url)
         try:
-            _validate_public_url(url)
+            _validate_public_url(norm)
         except WebToolError as exc:
             raise BrowserToolError(str(exc)) from exc
-        return self._call("open", url=url)
+        return self._call(
+            "open",
+            url=norm,
+            include_text=include_text,
+            max_chars=max_chars,
+            screenshot_sandbox=screenshot_sandbox,
+        )
 
     def act(self, action_type: str, **kwargs: Any) -> dict[str, Any]:
         return self._call("action", action_type=action_type, **kwargs)

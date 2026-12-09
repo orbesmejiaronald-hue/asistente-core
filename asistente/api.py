@@ -67,8 +67,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     storage = Storage(cfg.db_path)
     llm = build_llm_client(cfg)
     sandbox = WorkspaceSandbox(cfg.workspace_dir)
-    engine = AssistantEngine(storage=storage, llm=llm, settings=cfg, sandbox=sandbox)
     browser_manager = InteractiveBrowserManager()
+    engine = AssistantEngine(
+        storage=storage,
+        llm=llm,
+        settings=cfg,
+        sandbox=sandbox,
+        browser_manager=browser_manager,
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:

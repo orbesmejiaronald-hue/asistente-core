@@ -249,7 +249,14 @@ ah
       border: 1px solid var(--line);
       border-bottom-left-radius: 6px;
       box-shadow: 0 2px 10px rgba(0, 0, 0, .03);
+      white-space: normal;
     }
+    .msg.bot .bubble h2,.msg.bot .bubble h3{margin:8px 0 4px;font-size:1rem}
+    .msg.bot .bubble p{margin:0 0 8px}
+    .msg.bot .bubble p:last-child{margin-bottom:0}
+    .msg.bot .bubble ul,.msg.bot .bubble ol{margin:4px 0 8px;padding-left:20px}
+    .msg.bot .bubble code{background:var(--surface2);padding:2px 5px;border-radius:6px;font-family:ui-monospace,monospace;font-size:.86em}
+    .msg.bot .bubble a{color:var(--accent);word-break:break-all}
 
     .msg-meta {
       font-size: .72rem;
@@ -765,6 +772,7 @@ ah
         <button class="btn btn-danger" id="bmStopBtn" type="button">Detener</button>
         <button class="icon-btn" id="bmCloseModalBtn" type="button" aria-label="Cerrar ventana" autofocus>✕</button>
       </div>
+      <div id="bmStatusLine" style="padding:4px 12px;font-size:.76rem;color:var(--muted);border-bottom:1px solid var(--line);font-family:ui-monospace,monospace">Navegador en espera</div>
       <div class="bm-stage" id="bmStage">
         <div class="bm-empty" id="bmEmpty">Escribe una URL arriba y pulsa <strong>Ir</strong> para abrir el navegador en vivo y tomar el control.</div>
         <img id="bmScreen" alt="Vista del navegador en vivo" style="display:none" />
@@ -817,13 +825,54 @@ ah
       if (w) w.remove();
     }
 
+    function renderSafeMarkdown(rawText) {
+      const esc = String(rawText || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+      const inline = (s) => s
+        .replace(/`([^`]+)`/g, "<code>$1</code>")
+        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+        .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+      const lines = esc.split(/\r?\n/);
+      let html = "";
+      let inUl = false;
+      for (const ln of lines) {
+        const t = ln.trim();
+        if (!t) {
+          if (inUl) { html += "</ul>"; inUl = false; }
+          continue;
+        }
+        if (/^###\s+/.test(t)) {
+          if (inUl) { html += "</ul>"; inUl = false; }
+          html += `<h3>${inline(t.replace(/^###\s+/, ""))}</h3>`;
+        } else if (/^##?\s+/.test(t)) {
+          if (inUl) { html += "</ul>"; inUl = false; }
+          html += `<h2>${inline(t.replace(/^##?\s+/, ""))}</h2>`;
+        } else if (/^[-*]\s+/.test(t)) {
+          if (!inUl) { html += "<ul>"; inUl = true; }
+          html += `<li>${inline(t.replace(/^[-*]\s+/, ""))}</li>`;
+        } else {
+          if (inUl) { html += "</ul>"; inUl = false; }
+          html += `<p>${inline(t)}</p>`;
+        }
+      }
+      if (inUl) html += "</ul>";
+      return html || `<p>${inline(esc)}</p>`;
+    }
+
     function addMsg(role, text, meta = "") {
       hideWelcome();
       const wrap = document.createElement("div");
       wrap.className = "msg " + role;
       const bubble = document.createElement("div");
       bubble.className = "bubble";
-      bubble.textContent = text;
+      if (role === "bot") {
+        bubble.innerHTML = renderSafeMarkdown(text);
+      } else {
+        bubble.textContent = text;
+      }
       wrap.appendChild(bubble);
       if (meta) {
         const m = document.createElement("div");
@@ -906,6 +955,20 @@ ah
       wrap.appendChild(dlBtn);
     }
 
+    function attachLiveBrowserButton(wrap, isLive) {
+      if (!isLive) return;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-ghost";
+      btn.style.cssText = "margin-top:6px;border-color:var(--accent)";
+      btn.textContent = "🌐 Abrir navegador en vivo (Tomar control)";
+      btn.onclick = () => {
+        browserDialog.showModal();
+        refreshBrowserView();
+      };
+      wrap.appendChild(btn);
+    }
+
     async function sendPrompt(text) {
       const clean = text.trim();
       if (!clean) return;
@@ -941,7 +1004,9 @@ ah
           const wrap = addMsg("bot", run.result_text || "(sin respuesta)", `${dt} ms${modelUsed}`);
           const stepEv = [...(run.events || [])].reverse().find(ev => ev.event_type === "step_completed");
           const dlUrl = stepEv?.payload?.receipt?.download_url || completedEv?.payload?.download_url;
+          const isLive = Boolean(stepEv?.payload?.receipt?.browser_live || completedEv?.payload?.browser_live);
           attachDownloadButton(wrap, dlUrl);
+          attachLiveBrowserButton(wrap, isLive);
         }
         checkHealth();
       } catch (err) {
@@ -1061,6 +1126,7 @@ ah
           const meta = item.model ? `${item.state} · ${item.model}` : item.state;
           const wrap = addMsg("bot", item.result_text || "(sin respuesta)", meta);
           attachDownloadButton(wrap, item.download_url);
+          attachLiveBrowserButton(wrap, item.browser_live);
         });
       } catch { }
     }
@@ -1119,6 +1185,7 @@ ah
     const bmScreen = document.getElementById("bmScreen");
     const bmEmpty = document.getElementById("bmEmpty");
     const bmUrlInput = document.getElementById("bmUrlInput");
+    const bmStatusLine = document.getElementById("bmStatusLine");
     let bmViewport = { width: 1280, height: 800 };
 
     async function refreshBrowserView() {
@@ -1128,10 +1195,12 @@ ah
       if (!st.active) {
         bmScreen.style.display = "none";
         bmEmpty.style.display = "block";
+        bmStatusLine.textContent = "Navegador en espera (memoria libre)";
         return;
       }
       bmEmpty.style.display = "none";
       bmScreen.style.display = "block";
+      bmStatusLine.textContent = `Conectado: ${st.title || st.url}`;
       bmScreen.src = `/v1/browser/screenshot?t=${Date.now()}`;
     }
 
@@ -1143,8 +1212,13 @@ ah
     browserDialog.addEventListener("click", (e) => { if (e.target === browserDialog) browserDialog.close(); });
 
     async function bmOpenUrl() {
-      const url = bmUrlInput.value.trim();
+      let url = bmUrlInput.value.trim();
       if (!url) return;
+      if (!/^https?:\/\//i.test(url)) {
+        url = "https://" + url;
+        bmUrlInput.value = url;
+      }
+      bmStatusLine.textContent = `Cargando ${url}...`;
       bmEmpty.textContent = "Abriendo navegador...";
       const res = await fetch("/v1/browser/open", {
         method: "POST",
@@ -1155,6 +1229,7 @@ ah
       if (!res.ok) {
         bmEmpty.style.display = "block";
         bmEmpty.textContent = data.detail || "No se pudo abrir la URL";
+        bmStatusLine.textContent = "Error al abrir";
         return;
       }
       await refreshBrowserView();

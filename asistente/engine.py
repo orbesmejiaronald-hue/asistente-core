@@ -12,7 +12,7 @@ from .agent_tools import (
     DESTRUCTIVE_TOOL_MAP,
     execute_safe_agent_tool,
 )
-from .browser_tools import BrowserToolError, browse_js_page
+from .browser_tools import BrowserToolError, InteractiveBrowserManager, browse_js_page
 from .config import Settings
 from .doc_tools import create_docx
 from .exec_tools import ExecToolError, run_sandbox_command
@@ -73,12 +73,14 @@ class AssistantEngine:
         llm: LLMClient,
         settings: Settings | None = None,
         sandbox: WorkspaceSandbox | None = None,
+        browser_manager: InteractiveBrowserManager | None = None,
     ) -> None:
         self.storage = storage
         self.llm = llm
         self.settings = settings or Settings()
         self.sandbox = sandbox or WorkspaceSandbox(self.settings.workspace_dir)
         self.skills = SkillRegistry(self.sandbox.root / "skills")
+        self.browser_manager = browser_manager
 
     def reconcile_on_startup(self) -> list[str]:
         """Reconcilia pasos externos interrumpidos al reiniciar el servicio."""
@@ -211,6 +213,7 @@ class AssistantEngine:
         tools_used: list[str] = []
         last_download_url: str | None = None
         last_tool_result: dict[str, Any] | None = None
+        browser_live = False
         llm_resp: LLMResponse | None = None
         try:
             if hasattr(self.llm, "generate_with_tools") and not isinstance(self.llm, MockLLMClient):
@@ -226,7 +229,7 @@ class AssistantEngine:
                     messages: list[dict[str, Any]] = [base_msgs[0], *history_msgs, *base_msgs[1:]]
                 else:
                     messages = [*history_msgs, *base_msgs]
-                max_turns = max(2, min(self.settings.max_steps_per_run + 1, 5))
+                max_turns = max(3, min(self.settings.max_steps_per_run + 2, 6))
                 for _ in range(max_turns):
                     llm_resp = self.llm.generate_with_tools(messages=messages, tools=AGENT_TOOLS_SCHEMA)
                     if not llm_resp.tool_calls:
@@ -263,18 +266,40 @@ class AssistantEngine:
                             tc.arguments,
                             self.sandbox,
                             tavily_api_key=self.settings.tavily_api_key,
+                            browser_manager=self.browser_manager,
                         )
                         tools_used.append(tc.name)
                         last_tool_result = res
                         if res.get("download_url"):
                             last_download_url = str(res["download_url"])
+                        if res.get("browser_live"):
+                            browser_live = True
                         messages.append(
                             {
                                 "role": "tool",
                                 "tool_call_id": tc.id,
-                                "content": json.dumps(res, ensure_ascii=False),
+                                "content": self._compact_tool_payload(res),
                             }
                         )
+
+                # Regla anti-JSON crudo: si agotó pasos sin texto final, pedir síntesis en lenguaje natural
+                if llm_resp is not None and not llm_resp.text.strip() and last_tool_result is not None:
+                    try:
+                        synth_msgs = [
+                            *messages,
+                            {
+                                "role": "user",
+                                "content": (
+                                    "Con la información obtenida de las herramientas, redacta ahora tu respuesta "
+                                    "final clara y estructurada en español citando las fuentes reales (sin devolver JSON)."
+                                ),
+                            },
+                        ]
+                        synth_resp = self.llm.generate_with_tools(messages=synth_msgs, tools=[])
+                        if synth_resp.text.strip():
+                            llm_resp = synth_resp
+                    except Exception:
+                        pass
             else:
                 llm_resp = self.llm.generate(
                     prompt=text,
@@ -294,13 +319,7 @@ class AssistantEngine:
         assert llm_resp is not None
         final_text = llm_resp.text.strip()
         if not final_text and last_tool_result is not None:
-            if last_download_url:
-                final_text = (
-                    f"Archivo creado en '{last_tool_result.get('path', 'workspace')}'. "
-                    f"Descarga: {last_download_url}"
-                )
-            else:
-                final_text = json.dumps(last_tool_result, ensure_ascii=False)
+            final_text = self._human_fallback_for_tool_result(last_tool_result, last_download_url)
 
         completed_payload: dict[str, Any] = {
             "model": llm_resp.model,
@@ -313,6 +332,8 @@ class AssistantEngine:
             completed_payload["tools_used"] = tools_used
         if last_download_url:
             completed_payload["download_url"] = last_download_url
+        if browser_live:
+            completed_payload["browser_live"] = True
 
         self.storage.update_run(
             run_id,
@@ -322,6 +343,39 @@ class AssistantEngine:
             event_payload=completed_payload,
         )
         return self.storage.get_run_state(run_id)
+
+    @staticmethod
+    def _compact_tool_payload(res: dict[str, Any], max_chars: int = 2200) -> str:
+        compact: dict[str, Any] = {}
+        for k, v in res.items():
+            if isinstance(v, str) and len(v) > 1400:
+                compact[k] = v[:1400] + "..."
+            else:
+                compact[k] = v
+        raw = json.dumps(compact, ensure_ascii=False)
+        if len(raw) <= max_chars:
+            return raw
+        return raw[:max_chars]
+
+    @staticmethod
+    def _human_fallback_for_tool_result(
+        res: dict[str, Any],
+        download_url: str | None,
+    ) -> str:
+        if download_url and res.get("path"):
+            return f"Archivo creado en '{res['path']}'. Descarga: {download_url}"
+        if res.get("error"):
+            return f"No se pudo completar la acción: {res['error']}"
+        if res.get("title") and res.get("url"):
+            excerpt = str(res.get("text") or "").strip()[:1200]
+            return f"**{res['title']}** ({res['url']})\n\n{excerpt}"
+        if res.get("results"):
+            lines = [
+                f"{idx}. **{it.get('title', '')}** — {it.get('url', '')}"
+                for idx, it in enumerate(res["results"], start=1)
+            ]
+            return "Resultados encontrados:\n\n" + "\n".join(lines)
+        return "Acción completada en el workspace."
 
     def _read_workspace_memory_lines(self) -> list[str]:
         """Lee fragmentos acotados de USER.md y MEMORY.md dentro del sandbox."""
@@ -644,14 +698,28 @@ class AssistantEngine:
             url = str(params["url"])
             take_shot = bool(params.get("take_screenshot", False))
             try:
-                page = browse_js_page(url, self.sandbox, take_screenshot=take_shot)
-                suffix = "\n\n[Texto truncado]" if page["truncated"] else ""
+                is_live = False
+                if self.browser_manager is not None:
+                    page = self.browser_manager.open_url(
+                        url,
+                        include_text=True,
+                        screenshot_sandbox=self.sandbox if take_shot else None,
+                    )
+                    is_live = True
+                else:
+                    page = browse_js_page(url, self.sandbox, take_screenshot=take_shot)
+                suffix = "\n\n[Texto truncado]" if page.get("truncated") else ""
                 shot_note = (
                     f"\n\nCaptura guardada en '{page['screenshot_path']}'."
                     if page.get("screenshot_path")
                     else ""
                 )
-                out_text = f"{page['title']} ({page['url']}):\n\n{page['text']}{suffix}{shot_note}"
+                live_note = (
+                    "\n\nEl navegador está activo en vivo. Pulsa **Abrir navegador en vivo** para ver o tomar el control."
+                    if is_live
+                    else ""
+                )
+                out_text = f"**{page['title']}** ({page['url']}):\n\n{page.get('text', '')}{suffix}{shot_note}{live_note}"
                 self.storage.complete_read_step(
                     run_id=run_id,
                     step_id=step_id,
@@ -661,6 +729,7 @@ class AssistantEngine:
                         "title": page["title"],
                         "screenshot_path": page.get("screenshot_path"),
                         "download_url": page.get("download_url"),
+                        "browser_live": is_live,
                     },
                     result_text=out_text,
                 )

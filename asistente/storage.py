@@ -911,17 +911,23 @@ class Storage:
                 ).fetchall()
                 download_url: str | None = None
                 model_used: str | None = None
+                browser_live = False
                 for ev in ev_rows:
                     payload = json.loads(ev["payload_json"])
                     if ev["event_type"] == "step_completed":
-                        dl = (payload.get("receipt") or {}).get("download_url")
+                        receipt = payload.get("receipt") or {}
+                        dl = receipt.get("download_url")
                         if dl:
                             download_url = str(dl)
+                        if receipt.get("browser_live"):
+                            browser_live = True
                     elif ev["event_type"] == "run_completed":
                         if payload.get("model"):
                             model_used = str(payload["model"])
                         if payload.get("download_url"):
                             download_url = str(payload["download_url"])
+                        if payload.get("browser_live"):
+                            browser_live = True
                 items.append(
                     {
                         "run_id": run_id,
@@ -931,6 +937,7 @@ class Storage:
                         "created_at": str(r["created_at"]),
                         "model": model_used,
                         "download_url": download_url,
+                        "browser_live": browser_live,
                     }
                 )
             return items

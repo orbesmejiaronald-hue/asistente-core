@@ -1089,6 +1089,69 @@ class TestAssistantCore(unittest.TestCase):
             closed = client.post("/v1/browser/close").json()
             self.assertFalse(closed["active"])
 
+    def test_22_agent_never_returns_raw_json_and_links_live_browser(self) -> None:
+        from asistente.browser_tools import _normalize_url
+        from asistente.llm import LLMResponse, ToolCall
+
+        self.assertEqual(_normalize_url("example.com"), "https://example.com")
+        self.assertEqual(_normalize_url("http://example.com"), "http://example.com")
+
+        class _LoopingToolsLLM:
+            def generate(self, prompt: str, system: str = "", context=None) -> LLMResponse:
+                return LLMResponse(text="fallback", model="loop-v1")
+
+            def generate_with_tools(self, messages, tools) -> LLMResponse:
+                if not tools:
+                    return LLMResponse(
+                        text="Resumen claro en español basado en las fuentes consultadas.",
+                        model="loop-v1",
+                    )
+                return LLMResponse(
+                    text="",
+                    model="loop-v1",
+                    tool_calls=(
+                        ToolCall(
+                            id="tc_loop",
+                            name="workspace_list",
+                            arguments={},
+                        ),
+                    ),
+                )
+
+        try:
+            from fastapi.testclient import TestClient
+            from asistente.api import create_app
+        except Exception as exc:
+            self.skipTest(f"Dependencia no disponible en este intérprete: {exc}")
+
+        cfg = Settings(
+            db_path=str(self.tmp_path / "p22.db"),
+            workspace_dir=str(self.tmp_path / "ws22"),
+            llm_backend="mock",
+            max_steps_per_run=1,
+        )
+        app = create_app(cfg)
+        app.state.engine.llm = _LoopingToolsLLM()
+        with TestClient(app) as client:
+            home = client.get("/").text
+            self.assertIn("renderSafeMarkdown", home)
+            self.assertIn("Abrir navegador en vivo", home)
+
+            res = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "p22-no-raw-json",
+                    "text": "Investiga sobre física cuántica",
+                },
+            )
+            self.assertEqual(res.status_code, 200)
+            body = res.json()
+            self.assertEqual(body["state"], "completed")
+            self.assertFalse(body["result_text"].lstrip().startswith("{"))
+            self.assertIn("Resumen claro en español", body["result_text"])
+
 
 if __name__ == "__main__":
     unittest.main()

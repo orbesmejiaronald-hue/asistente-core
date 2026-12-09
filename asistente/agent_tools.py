@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .browser_tools import BrowserToolError, browse_js_page
+from .browser_tools import BrowserToolError, InteractiveBrowserManager, browse_js_page
 from .doc_tools import create_docx
 from .sandbox import SandboxError, WorkspaceSandbox
 from .web_tools import WebToolError, web_read, web_search
@@ -147,6 +147,7 @@ def execute_safe_agent_tool(
     args: dict[str, Any],
     sandbox: WorkspaceSandbox,
     tavily_api_key: str = "",
+    browser_manager: InteractiveBrowserManager | None = None,
 ) -> dict[str, Any]:
     """Ejecuta una herramienta segura del catálogo y devuelve resultado estructurado."""
     try:
@@ -179,13 +180,18 @@ def execute_safe_agent_tool(
         if name == "web_read":
             return {"ok": True, **web_read(str(args.get("url", "")))}
         if name == "web_browse_js":
+            url = str(args.get("url", ""))
+            take_shot = bool(args.get("take_screenshot", False))
+            if browser_manager is not None:
+                res = browser_manager.open_url(
+                    url,
+                    include_text=True,
+                    screenshot_sandbox=sandbox if take_shot else None,
+                )
+                return {"ok": True, "browser_live": True, **res}
             return {
                 "ok": True,
-                **browse_js_page(
-                    str(args.get("url", "")),
-                    sandbox,
-                    take_screenshot=bool(args.get("take_screenshot", False)),
-                ),
+                **browse_js_page(url, sandbox, take_screenshot=take_shot),
             }
         return {"ok": False, "error": f"Herramienta no soportada: {name}"}
     except (SandboxError, WebToolError, BrowserToolError, ValueError) as exc:

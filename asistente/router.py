@@ -372,6 +372,19 @@ def route_request(
         )
 
     # 3i0. Navegador real con JavaScript (Playwright bajo demanda)
+    if re.match(
+        r"^[¿¡\s]*(?:abre|abrir|inicia|iniciar|enciende|muestra|mu[eé]strame)\s+(?:el\s+)?navegador(?:\s+web)?(?:\b.*)?$",
+        raw.strip(),
+        flags=re.IGNORECASE,
+    ) and "http" not in norm:
+        return RouteDecision(
+            route="direct",
+            skill="web.browse_js",
+            params={"url": "https://es.wikipedia.org", "take_screenshot": True},
+            effect_class="read",
+            reason="direct_open_live_browser",
+        )
+
     m_browse_js = re.match(
         r"^[¿¡\s]*(?:(?:toma|haz|saca)(?:\s+una)?\s+captura(?:\s+de\s+pantalla)?(?:\s+de)?|(?:navega|navegar|visita|visitar|abre\s+en\s+(?:el\s+)?navegador|captura(?:\s+de)?))(?:\s+(?:en|la\s+p[aá]gina|la\s+url|el\s+sitio))?\s+(https?://\S+)\s*[?.!]*$",
         raw.strip(),
