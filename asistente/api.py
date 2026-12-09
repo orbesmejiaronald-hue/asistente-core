@@ -9,11 +9,11 @@ from pathlib import Path
 from typing import Any, AsyncIterator
 
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .audio_tools import AudioToolError, transcribe_audio_groq
-from .browser_tools import _find_browser_executable
+from .browser_tools import BrowserToolError, InteractiveBrowserManager, _find_browser_executable
 from .config import Settings, load_settings
 from .engine import AssistantEngine
 from .llm import FallbackLLMClient, build_llm_client
@@ -44,6 +44,20 @@ class SpeedModeRequest(BaseModel):
     mode: str = Field(..., pattern="^(auto|fast)$")
 
 
+class BrowserOpenRequest(BaseModel):
+    url: str = Field(..., min_length=1)
+
+
+class BrowserActionRequest(BaseModel):
+    type: str = Field(..., pattern="^(click|type|key|scroll|back|reload)$")
+    x: int = 0
+    y: int = 0
+    text: str = ""
+    press_enter: bool = False
+    key: str = ""
+    delta_y: int = 400
+
+
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
 
@@ -54,6 +68,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     llm = build_llm_client(cfg)
     sandbox = WorkspaceSandbox(cfg.workspace_dir)
     engine = AssistantEngine(storage=storage, llm=llm, settings=cfg, sandbox=sandbox)
+    browser_manager = InteractiveBrowserManager()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -61,6 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            browser_manager.close()
             storage.close()
 
     app = FastAPI(
@@ -72,6 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.storage = storage
     app.state.settings = cfg
     app.state.sandbox = sandbox
+    app.state.browser_manager = browser_manager
 
     @app.get("/")
     def pwa_index() -> FileResponse:
@@ -115,6 +132,48 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/v1/skills")
     def list_skills() -> dict[str, Any]:
         return {"items": engine.skills.list_skills()}
+
+    @app.get("/v1/browser/status")
+    def browser_status() -> dict[str, Any]:
+        return browser_manager.status()
+
+    @app.post("/v1/browser/open")
+    def browser_open(body: BrowserOpenRequest) -> dict[str, Any]:
+        try:
+            return browser_manager.open_url(body.url)
+        except BrowserToolError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/v1/browser/action")
+    def browser_action(body: BrowserActionRequest) -> dict[str, Any]:
+        try:
+            return browser_manager.act(
+                body.type,
+                x=body.x,
+                y=body.y,
+                text=body.text,
+                press_enter=body.press_enter,
+                key=body.key,
+                delta_y=body.delta_y,
+            )
+        except BrowserToolError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/v1/browser/screenshot")
+    def browser_screenshot() -> Response:
+        try:
+            png = browser_manager.screenshot_png()
+        except BrowserToolError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return Response(
+            content=png,
+            media_type="image/png",
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/v1/browser/close")
+    def browser_close() -> dict[str, Any]:
+        return browser_manager.close()
 
     @app.get("/v1/workspace/files")
     def list_workspace_files() -> dict[str, Any]:

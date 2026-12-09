@@ -1040,6 +1040,55 @@ class TestAssistantCore(unittest.TestCase):
         self.assertEqual(turn2_msgs[3]["role"], "user")
         self.assertIn("clave secreta", str(turn2_msgs[3]["content"]))
 
+    def test_21_interactive_browser_control(self) -> None:
+        from asistente.browser_tools import _find_browser_executable
+
+        if not _find_browser_executable():
+            self.skipTest("Chrome/Chromium no instalado en este entorno")
+
+        try:
+            from fastapi.testclient import TestClient
+            from asistente.api import create_app
+        except Exception as exc:
+            self.skipTest(f"Dependencia no disponible en este intérprete: {exc}")
+
+        cfg = Settings(
+            db_path=str(self.tmp_path / "p21.db"),
+            workspace_dir=str(self.tmp_path / "ws21"),
+            llm_backend="mock",
+        )
+        app = create_app(cfg)
+        with TestClient(app) as client:
+            home = client.get("/")
+            self.assertEqual(home.status_code, 200)
+            self.assertIn("browserDialog", home.text)
+            self.assertIn("/v1/browser/open", home.text)
+
+            st0 = client.get("/v1/browser/status").json()
+            self.assertFalse(st0["active"])
+
+            bad = client.post("/v1/browser/open", json={"url": "http://127.0.0.1:8000"})
+            self.assertEqual(bad.status_code, 400)
+
+            opened = client.post("/v1/browser/open", json={"url": "https://example.com"})
+            self.assertEqual(opened.status_code, 200)
+            st1 = opened.json()
+            self.assertTrue(st1["active"])
+            self.assertIn("Example Domain", st1["title"])
+
+            shot = client.get("/v1/browser/screenshot")
+            self.assertEqual(shot.status_code, 200)
+            self.assertEqual(shot.headers["content-type"], "image/png")
+            self.assertTrue(shot.content.startswith(b"\x89PNG"))
+
+            act_scroll = client.post("/v1/browser/action", json={"type": "scroll", "delta_y": 200})
+            self.assertEqual(act_scroll.status_code, 200)
+            act_click = client.post("/v1/browser/action", json={"type": "click", "x": 100, "y": 100})
+            self.assertEqual(act_click.status_code, 200)
+
+            closed = client.post("/v1/browser/close").json()
+            self.assertFalse(closed["active"])
+
 
 if __name__ == "__main__":
     unittest.main()

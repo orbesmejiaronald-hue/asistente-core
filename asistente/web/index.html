@@ -74,7 +74,7 @@ ah
     /* Top bar minimalista */
     .topbar {
       display: grid;
-      grid-template-columns: 44px 1fr 44px;
+      grid-template-columns: 44px 1fr auto;
       align-items: center;
       gap: 8px;
       padding: 10px 14px;
@@ -85,6 +85,7 @@ ah
       top: 0;
       z-index: 10;
     }
+    .top-actions{display:flex;gap:6px;align-items:center}
 
     .icon-btn {
       width: 40px;
@@ -600,6 +601,20 @@ ah
       font-size: .78rem;
       color: var(--muted)
     }
+
+    dialog.browser-modal{
+      width:min(980px,96dvw);max-width:none;height:min(88dvh,760px);max-height:none;
+      margin:auto;padding:0;border:1px solid var(--line);border-radius:16px;
+      background:var(--surface);color:var(--ink);box-shadow:var(--shadow);
+    }
+    dialog.browser-modal::backdrop{background:rgba(0,0,0,.55);backdrop-filter:blur(4px)}
+    .bm-wrap{display:flex;flex-direction:column;height:100%}
+    .bm-bar{display:flex;gap:6px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+    .bm-bar input{flex:1;min-width:160px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-size:.86rem;font-family:ui-monospace,monospace}
+    .bm-stage{flex:1;overflow:auto;background:#0d1117;display:flex;align-items:center;justify-content:center;padding:8px;position:relative}
+    .bm-stage img{max-width:100%;max-height:100%;object-fit:contain;cursor:crosshair;border-radius:8px;border:1px solid var(--line)}
+    .bm-empty{color:var(--muted);font-size:.9rem;text-align:center;padding:24px}
+    .btn-danger{background:var(--bad);color:#fff}
   </style>
 </head>
 
@@ -619,15 +634,18 @@ ah
       <div class="brand-title"><span class="live-dot"></span> Asistente Core</div>
       <div class="status-pill" id="statusBar">Conectando...</div>
     </div>
-    <button class="icon-btn" id="openRightBtn" aria-label="Abrir configuración" aria-controls="drawerRight"
-      aria-expanded="false">
-      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-        stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="3" />
-        <path
-          d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-      </svg>
-    </button>
+    <div class="top-actions">
+      <button class="icon-btn" id="openBrowserBtn" aria-label="Control del navegador en vivo" title="Tomar control del navegador">🌐</button>
+      <button class="icon-btn" id="openRightBtn" aria-label="Abrir configuración" aria-controls="drawerRight"
+        aria-expanded="false">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3" />
+          <path
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      </button>
+    </div>
   </header>
 
   <main class="stage" id="stage">
@@ -732,6 +750,32 @@ ah
           <button class="btn btn-ghost" id="clearChatBtn" type="button" style="width:100%">Limpiar vista del
             chat</button>
         </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modal Control del Navegador en Vivo -->
+  <dialog class="browser-modal" id="browserDialog" aria-label="Control del navegador en vivo">
+    <div class="bm-wrap">
+      <div class="bm-bar">
+        <button class="btn btn-ghost" id="bmBackBtn" type="button" title="Atrás">←</button>
+        <button class="btn btn-ghost" id="bmReloadBtn" type="button" title="Recargar">↻</button>
+        <input id="bmUrlInput" type="url" placeholder="https://example.com" />
+        <button class="btn btn-primary" id="bmGoBtn" type="button">Ir</button>
+        <button class="btn btn-danger" id="bmStopBtn" type="button">Detener</button>
+        <button class="icon-btn" id="bmCloseModalBtn" type="button" aria-label="Cerrar ventana" autofocus>✕</button>
+      </div>
+      <div class="bm-stage" id="bmStage">
+        <div class="bm-empty" id="bmEmpty">Escribe una URL arriba y pulsa <strong>Ir</strong> para abrir el navegador en vivo y tomar el control.</div>
+        <img id="bmScreen" alt="Vista del navegador en vivo" style="display:none" />
+      </div>
+      <div class="bm-bar" style="border-top:1px solid var(--line);border-bottom:none">
+        <input id="bmTypeInput" placeholder="Texto a escribir en el campo seleccionado..." />
+        <label style="font-size:.8rem;display:flex;align-items:center;gap:4px"><input type="checkbox" id="bmEnterChk" checked /> Enter</label>
+        <button class="btn btn-primary" id="bmTypeBtn" type="button">Escribir</button>
+        <button class="btn btn-ghost" id="bmScrollUpBtn" type="button">▲</button>
+        <button class="btn btn-ghost" id="bmScrollDownBtn" type="button">▼</button>
+        <button class="btn btn-ghost" id="bmRefreshShotBtn" type="button">Refrescar</button>
       </div>
     </div>
   </dialog>
@@ -1069,6 +1113,88 @@ ah
 
     checkHealth();
     loadHistory();
+
+    // Control del navegador en vivo
+    const browserDialog = document.getElementById("browserDialog");
+    const bmScreen = document.getElementById("bmScreen");
+    const bmEmpty = document.getElementById("bmEmpty");
+    const bmUrlInput = document.getElementById("bmUrlInput");
+    let bmViewport = { width: 1280, height: 800 };
+
+    async function refreshBrowserView() {
+      const st = await (await fetch("/v1/browser/status")).json();
+      if (st.viewport) bmViewport = st.viewport;
+      if (st.url) bmUrlInput.value = st.url;
+      if (!st.active) {
+        bmScreen.style.display = "none";
+        bmEmpty.style.display = "block";
+        return;
+      }
+      bmEmpty.style.display = "none";
+      bmScreen.style.display = "block";
+      bmScreen.src = `/v1/browser/screenshot?t=${Date.now()}`;
+    }
+
+    document.getElementById("openBrowserBtn").addEventListener("click", () => {
+      browserDialog.showModal();
+      refreshBrowserView();
+    });
+    document.getElementById("bmCloseModalBtn").addEventListener("click", () => browserDialog.close());
+    browserDialog.addEventListener("click", (e) => { if (e.target === browserDialog) browserDialog.close(); });
+
+    async function bmOpenUrl() {
+      const url = bmUrlInput.value.trim();
+      if (!url) return;
+      bmEmpty.textContent = "Abriendo navegador...";
+      const res = await fetch("/v1/browser/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        bmEmpty.style.display = "block";
+        bmEmpty.textContent = data.detail || "No se pudo abrir la URL";
+        return;
+      }
+      await refreshBrowserView();
+    }
+    document.getElementById("bmGoBtn").onclick = bmOpenUrl;
+    bmUrlInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); bmOpenUrl(); } });
+
+    async function bmAct(payload) {
+      const res = await fetch("/v1/browser/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) await refreshBrowserView();
+    }
+
+    bmScreen.addEventListener("click", (e) => {
+      const rect = bmScreen.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const x = Math.round(((e.clientX - rect.left) / rect.width) * bmViewport.width);
+      const y = Math.round(((e.clientY - rect.top) / rect.height) * bmViewport.height);
+      bmAct({ type: "click", x, y });
+    });
+
+    document.getElementById("bmTypeBtn").onclick = () => {
+      const txt = document.getElementById("bmTypeInput").value;
+      if (!txt) return;
+      document.getElementById("bmTypeInput").value = "";
+      bmAct({ type: "type", text: txt, press_enter: document.getElementById("bmEnterChk").checked });
+    };
+    document.getElementById("bmBackBtn").onclick = () => bmAct({ type: "back" });
+    document.getElementById("bmReloadBtn").onclick = () => bmAct({ type: "reload" });
+    document.getElementById("bmScrollUpBtn").onclick = () => bmAct({ type: "scroll", delta_y: -450 });
+    document.getElementById("bmScrollDownBtn").onclick = () => bmAct({ type: "scroll", delta_y: 450 });
+    document.getElementById("bmRefreshShotBtn").onclick = refreshBrowserView;
+    document.getElementById("bmStopBtn").onclick = async () => {
+      await fetch("/v1/browser/close", { method: "POST" });
+      bmEmpty.textContent = "Navegador detenido y memoria liberada.";
+      await refreshBrowserView();
+    };
   </script>
 </body>
 

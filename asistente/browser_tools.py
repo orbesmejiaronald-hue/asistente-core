@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import queue
 import re
 import shutil
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -131,4 +133,217 @@ def browse_js_page(
             raise BrowserToolError(f"Error al navegar en {safe_url}: {exc}") from exc
         finally:
             browser.close()
+
+
+class InteractiveBrowserManager:
+    """Sesión interactiva de Chrome/Playwright bajo demanda en hilo dedicado."""
+
+    VIEWPORT_WIDTH = 1280
+    VIEWPORT_HEIGHT = 800
+
+    def __init__(self, idle_timeout_seconds: float = 300.0) -> None:
+        self.idle_timeout_seconds = max(30.0, idle_timeout_seconds)
+        self._lock = threading.Lock()
+        self._queue: queue.Queue[tuple[str, dict[str, Any], threading.Event, dict[str, Any]] | None] = queue.Queue()
+        self._thread: threading.Thread | None = None
+        self._active = False
+        self._url = ""
+        self._title = ""
+        self._last_activity = 0.0
+
+    def _ensure_worker(self) -> None:
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self._queue = queue.Queue()
+            self._thread = threading.Thread(target=self._worker_loop, daemon=True)
+            self._thread.start()
+
+    def _worker_loop(self) -> None:
+        pw_cm = None
+        pw = None
+        browser = None
+        page = None
+
+        def _close_browser() -> None:
+            nonlocal pw_cm, pw, browser, page
+            page = None
+            if browser is not None:
+                try:
+                    browser.close()
+                except Exception:
+                    pass
+                browser = None
+            if pw_cm is not None:
+                try:
+                    pw_cm.__exit__(None, None, None)
+                except Exception:
+                    pass
+                pw_cm = None
+                pw = None
+            self._active = False
+            self._url = ""
+            self._title = ""
+
+        def _ensure_page() -> Any:
+            nonlocal pw_cm, pw, browser, page
+            if page is not None and browser is not None:
+                return page
+            exe = _find_browser_executable()
+            if not exe:
+                raise BrowserToolError(
+                    "No se encontró google-chrome, chromium ni brave-browser en el sistema."
+                )
+            from playwright.sync_api import sync_playwright
+
+            pw_cm = sync_playwright()
+            pw = pw_cm.__enter__()
+            browser = pw.chromium.launch(
+                headless=True,
+                executable_path=exe,
+                args=["--disable-gpu", "--disable-dev-shm-usage"],
+            )
+            context = browser.new_context(
+                viewport={"width": self.VIEWPORT_WIDTH, "height": self.VIEWPORT_HEIGHT}
+            )
+            page = context.new_page()
+            return page
+
+        while True:
+            try:
+                item = self._queue.get(timeout=10.0)
+            except queue.Empty:
+                if self._active and (time.time() - self._last_activity) > self.idle_timeout_seconds:
+                    _close_browser()
+                continue
+
+            if item is None:
+                _close_browser()
+                break
+
+            cmd, kwargs, ev, box = item
+            if cmd == "_shutdown":
+                _close_browser()
+                box["value"] = {"active": False}
+                ev.set()
+                break
+
+            try:
+                if cmd == "close":
+                    _close_browser()
+                    box["value"] = self.status()
+                elif cmd == "open":
+                    safe_url = _validate_public_url(str(kwargs["url"]))
+                    p = _ensure_page()
+                    p.goto(safe_url, wait_until="domcontentloaded", timeout=20000)
+                    p.wait_for_timeout(700)
+                    final_url = p.url or safe_url
+                    _validate_public_url(final_url)
+                    html_lower = (p.content() or "").lower()
+                    if any(marker in html_lower for marker in _CAPTCHA_MARKERS):
+                        raise BrowserToolError(
+                            "La página requiere verificación humana/CAPTCHA; operación detenida."
+                        )
+                    self._active = True
+                    self._url = final_url
+                    self._title = (p.title() or final_url).strip()
+                    self._last_activity = time.time()
+                    box["value"] = self.status()
+                elif cmd == "action":
+                    if not self._active or page is None:
+                        raise BrowserToolError("No hay una sesión de navegador abierta.")
+                    act_type = str(kwargs["action_type"])
+                    if act_type == "click":
+                        x = max(0, min(int(kwargs.get("x", 0)), self.VIEWPORT_WIDTH))
+                        y = max(0, min(int(kwargs.get("y", 0)), self.VIEWPORT_HEIGHT))
+                        page.mouse.click(x, y)
+                    elif act_type == "type":
+                        txt = str(kwargs.get("text", ""))
+                        if txt:
+                            page.keyboard.type(txt)
+                        if kwargs.get("press_enter"):
+                            page.keyboard.press("Enter")
+                    elif act_type == "key":
+                        key_name = str(kwargs.get("key", "")).strip()
+                        if key_name:
+                            page.keyboard.press(key_name)
+                    elif act_type == "scroll":
+                        delta_y = int(kwargs.get("delta_y", 400))
+                        page.mouse.wheel(0, delta_y)
+                    elif act_type == "back":
+                        page.go_back(wait_until="domcontentloaded", timeout=15000)
+                    elif act_type == "reload":
+                        page.reload(wait_until="domcontentloaded", timeout=15000)
+                    else:
+                        raise BrowserToolError(f"Acción no soportada: {act_type}")
+                    page.wait_for_timeout(450)
+                    final_url = page.url or self._url
+                    _validate_public_url(final_url)
+                    self._url = final_url
+                    self._title = (page.title() or final_url).strip()
+                    self._last_activity = time.time()
+                    box["value"] = self.status()
+                elif cmd == "screenshot":
+                    if not self._active or page is None:
+                        raise BrowserToolError("No hay una sesión de navegador abierta.")
+                    self._last_activity = time.time()
+                    box["value"] = page.screenshot(type="png", full_page=False)
+                else:
+                    raise BrowserToolError(f"Comando interno desconocido: {cmd}")
+            except BrowserToolError as exc:
+                box["error"] = exc
+            except WebToolError as exc:
+                box["error"] = BrowserToolError(str(exc))
+            except Exception as exc:
+                box["error"] = BrowserToolError(f"Error en navegador interactivo: {exc}")
+            finally:
+                ev.set()
+
+    def _call(self, cmd: str, timeout: float = 30.0, **kwargs: Any) -> Any:
+        self._ensure_worker()
+        ev = threading.Event()
+        box: dict[str, Any] = {}
+        self._queue.put((cmd, kwargs, ev, box))
+        if not ev.wait(timeout=timeout):
+            raise BrowserToolError("Tiempo de espera agotado en el navegador interactivo.")
+        if "error" in box:
+            raise box["error"]
+        return box.get("value")
+
+    def status(self) -> dict[str, Any]:
+        return {
+            "active": self._active,
+            "url": self._url,
+            "title": self._title,
+            "viewport": {"width": self.VIEWPORT_WIDTH, "height": self.VIEWPORT_HEIGHT},
+            "available": bool(_find_browser_executable()),
+        }
+
+    def open_url(self, url: str) -> dict[str, Any]:
+        try:
+            _validate_public_url(url)
+        except WebToolError as exc:
+            raise BrowserToolError(str(exc)) from exc
+        return self._call("open", url=url)
+
+    def act(self, action_type: str, **kwargs: Any) -> dict[str, Any]:
+        return self._call("action", action_type=action_type, **kwargs)
+
+    def screenshot_png(self) -> bytes:
+        return self._call("screenshot")
+
+    def close(self) -> dict[str, Any]:
+        with self._lock:
+            th = self._thread
+        if th is None or not th.is_alive():
+            self._active = False
+            self._url = ""
+            self._title = ""
+            return self.status()
+        ev = threading.Event()
+        box: dict[str, Any] = {}
+        self._queue.put(("_shutdown", {}, ev, box))
+        ev.wait(timeout=5.0)
+        th.join(timeout=3.0)
+        return self.status()
 
