@@ -973,6 +973,73 @@ class TestAssistantCore(unittest.TestCase):
             self.assertEqual(dl.status_code, 200)
             self.assertTrue(dl.content.startswith(b"\x89PNG"))
 
+    def test_20_conversational_short_term_memory(self) -> None:
+        from asistente.llm import LLMResponse
+
+        class _CaptureHistoryLLM:
+            def __init__(self) -> None:
+                self.seen_messages: list[list[dict[str, object]]] = []
+
+            def generate(self, prompt: str, system: str = "", context=None) -> LLMResponse:
+                return LLMResponse(text="ok", model="hist-v1")
+
+            def generate_with_tools(self, messages, tools) -> LLMResponse:
+                del tools
+                self.seen_messages.append(list(messages))
+                if len(self.seen_messages) == 1:
+                    return LLMResponse(text="Anotado, clave RELAMPAGO-77.", model="hist-v1")
+                return LLMResponse(text="Tu clave es RELAMPAGO-77.", model="hist-v1")
+
+        try:
+            from fastapi.testclient import TestClient
+            from asistente.api import create_app
+        except Exception as exc:
+            self.skipTest(f"Dependencia no disponible en este intérprete: {exc}")
+
+        cfg = Settings(
+            db_path=str(self.tmp_path / "p20.db"),
+            workspace_dir=str(self.tmp_path / "ws20"),
+            llm_backend="mock",
+        )
+        app = create_app(cfg)
+        spy_llm = _CaptureHistoryLLM()
+        app.state.engine.llm = spy_llm
+
+        with TestClient(app) as client:
+            r1 = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "p20-t1",
+                    "text": "Mi clave secreta hoy es RELAMPAGO-77.",
+                },
+            )
+            self.assertEqual(r1.status_code, 200)
+
+            r2 = client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "p20-t2",
+                    "text": "¿Cuál era mi clave secreta?",
+                },
+            )
+            self.assertEqual(r2.status_code, 200)
+
+        self.assertEqual(len(spy_llm.seen_messages), 2)
+        turn2_msgs = spy_llm.seen_messages[1]
+        # Debe incluir system (con USER.md/MEMORY.md) + turno 1 user/assistant + turno 2 user
+        self.assertEqual(turn2_msgs[0]["role"], "system")
+        self.assertIn("USER.md", str(turn2_msgs[0]["content"]))
+        self.assertEqual(turn2_msgs[1]["role"], "user")
+        self.assertIn("RELAMPAGO-77", str(turn2_msgs[1]["content"]))
+        self.assertEqual(turn2_msgs[2]["role"], "assistant")
+        self.assertIn("RELAMPAGO-77", str(turn2_msgs[2]["content"]))
+        self.assertEqual(turn2_msgs[3]["role"], "user")
+        self.assertIn("clave secreta", str(turn2_msgs[3]["content"]))
+
 
 if __name__ == "__main__":
     unittest.main()

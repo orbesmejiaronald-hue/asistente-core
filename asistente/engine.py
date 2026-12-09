@@ -214,9 +214,18 @@ class AssistantEngine:
         llm_resp: LLMResponse | None = None
         try:
             if hasattr(self.llm, "generate_with_tools") and not isinstance(self.llm, MockLLMClient):
-                messages: list[dict[str, Any]] = list(
-                    _build_messages(text, self.SYSTEM_PROMPT, context_lines)
+                if enable_memory:
+                    context_lines.extend(self._read_workspace_memory_lines())
+                base_msgs = list(_build_messages(text, self.SYSTEM_PROMPT, context_lines))
+                history_msgs = (
+                    self._build_recent_history_messages(user_id=user_id, exclude_run_id=run_id, limit=6)
+                    if enable_memory
+                    else []
                 )
+                if history_msgs and base_msgs and base_msgs[0]["role"] == "system":
+                    messages: list[dict[str, Any]] = [base_msgs[0], *history_msgs, *base_msgs[1:]]
+                else:
+                    messages = [*history_msgs, *base_msgs]
                 max_turns = max(2, min(self.settings.max_steps_per_run + 1, 5))
                 for _ in range(max_turns):
                     llm_resp = self.llm.generate_with_tools(messages=messages, tools=AGENT_TOOLS_SCHEMA)
@@ -313,6 +322,42 @@ class AssistantEngine:
             event_payload=completed_payload,
         )
         return self.storage.get_run_state(run_id)
+
+    def _read_workspace_memory_lines(self) -> list[str]:
+        """Lee fragmentos acotados de USER.md y MEMORY.md dentro del sandbox."""
+        lines: list[str] = []
+        for fname in ("USER.md", "MEMORY.md"):
+            try:
+                data = self.sandbox.read_file(fname, max_bytes=500)
+                content = str(data.get("content", "")).strip()
+                if content:
+                    compact = " ".join(content.splitlines())[:400]
+                    lines.append(f"Archivo {fname}: {compact}")
+            except SandboxError:
+                continue
+        return lines
+
+    def _build_recent_history_messages(
+        self,
+        *,
+        user_id: str,
+        exclude_run_id: str,
+        limit: int = 6,
+    ) -> list[dict[str, str]]:
+        """Recupera los últimos turnos completados del chat para continuidad conversacional."""
+        recent = self.storage.list_recent_runs(user_id=user_id, limit=limit + 2)
+        completed = [
+            item
+            for item in recent
+            if item["run_id"] != exclude_run_id
+            and item["state"] == "completed"
+            and item["result_text"].strip()
+        ]
+        history: list[dict[str, str]] = []
+        for item in completed[-limit:]:
+            history.append({"role": "user", "content": item["input_text"][:400]})
+            history.append({"role": "assistant", "content": item["result_text"][:600]})
+        return history
 
     def _request_confirmation(
         self,
