@@ -16,6 +16,7 @@ from .audio_tools import AudioToolError, transcribe_audio_groq
 from .browser_tools import BrowserToolError, InteractiveBrowserManager, _find_browser_executable
 from .config import Settings, load_settings
 from .engine import AssistantEngine
+from .exec_tools import _bwrap_path
 from .llm import FallbackLLMClient, build_llm_client
 from .sandbox import SandboxError, WorkspaceSandbox
 from .storage import IdempotencyConflictError, Storage, StorageError
@@ -125,6 +126,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "speed_mode": speed_mode,
             "web_search_provider": "tavily" if cfg.tavily_api_key else "wikipedia",
             "browser_js_available": bool(_find_browser_executable()),
+            "sandbox_bwrap_available": bool(_bwrap_path()),
+            "daily_usage": storage.get_daily_llm_usage(),
             "workspace_dir": str(sandbox.root),
             "db_path": cfg.db_path,
         }

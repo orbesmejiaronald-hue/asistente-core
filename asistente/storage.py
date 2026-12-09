@@ -942,6 +942,34 @@ class Storage:
                 )
             return items
 
+    def get_daily_llm_usage(self) -> dict[str, Any]:
+        """Cuenta llamadas y tokens completados hoy (UTC) agrupados por modelo."""
+        today = _utc_now().strftime("%Y-%m-%d")
+        by_model: dict[str, dict[str, int]] = {}
+        total_calls = 0
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT payload_json
+                FROM run_events
+                WHERE event_type = 'run_completed' AND substr(created_at, 1, 10) = ?
+                """,
+                (today,),
+            ).fetchall()
+        for row in rows:
+            payload = json.loads(row["payload_json"])
+            model = str(payload.get("model") or "desconocido")
+            tokens = int(payload.get("eval_tokens") or 0)
+            entry = by_model.setdefault(model, {"calls": 0, "eval_tokens": 0})
+            entry["calls"] += 1
+            entry["eval_tokens"] += tokens
+            total_calls += 1
+        return {
+            "date_utc": today,
+            "total_calls": total_calls,
+            "by_model": by_model,
+        }
+
     def add_preference(
         self,
         user_id: str,

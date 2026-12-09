@@ -1051,8 +1051,20 @@ ah
         statusBar.textContent = `${modeLabel} · ${d.active_model || d.model}`;
         document.getElementById("speedAutoBtn").classList.toggle("active", d.speed_mode !== "fast");
         document.getElementById("speedFastBtn").classList.toggle("active", d.speed_mode === "fast");
+        const usage = d.daily_usage || {};
+        const usageLines = Object.entries(usage.by_model || {})
+          .map(([m, info]) => `  - ${m}: ${info.calls} req (${info.eval_tokens} tok)`)
+          .join("\n");
         document.getElementById("healthDetails").textContent =
-          `activo: ${d.active_model || d.model}\nprimario: ${d.model}\nfallback: ${d.fallback_model || "ninguno"}\nmodo: ${d.speed_mode}`;
+          `activo: ${d.active_model || d.model}\n` +
+          `primario: ${d.model}\n` +
+          `fallback: ${d.fallback_model || "ninguno"}\n` +
+          `modo: ${d.speed_mode}\n` +
+          `buscador: ${d.web_search_provider || "wikipedia"}\n` +
+          `navegador JS: ${d.browser_js_available ? "activo" : "no disponible"}\n` +
+          `sandbox bwrap: ${d.sandbox_bwrap_available ? "aislado (Linux)" : "carpeta"}\n` +
+          `hoy (${usage.date_utc || ""}): ${usage.total_calls || 0} llamadas` +
+          (usageLines ? `\n${usageLines}` : "");
       } catch {
         statusBar.textContent = "Sin conexión con /v1";
       }

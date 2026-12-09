@@ -30,12 +30,29 @@ _CANDIDATE_BROWSERS = (
     "brave-browser",
 )
 
-_CAPTCHA_MARKERS = (
+_CAPTCHA_VISIBLE_MARKERS = (
     "verify you are human",
-    "cloudflare turnstile",
-    "g-recaptcha",
-    "hcaptcha",
+    "checking your browser",
+    "just a moment...",
+    "attention required! | cloudflare",
+    "please complete the security check",
 )
+
+_CAPTCHA_WIDGET_MARKERS = (
+    'class="cf-turnstile"',
+    'id="cf-challenge-running"',
+    'class="g-recaptcha"',
+    'class="h-captcha"',
+)
+
+
+def _has_captcha_gate(title: str, body_text: str, html: str) -> bool:
+    """Detecta retos reales de verificación humana evitando falsos positivos en scripts."""
+    visible = f"{title}\n{body_text}".lower()
+    if any(m in visible for m in _CAPTCHA_VISIBLE_MARKERS):
+        return True
+    html_lower = (html or "").lower()
+    return any(m in html_lower for m in _CAPTCHA_WIDGET_MARKERS)
 
 
 def _find_browser_executable() -> str | None:
@@ -113,10 +130,9 @@ def browse_js_page(
                 raise BrowserToolError(f"Redirección bloqueada: {exc}") from exc
 
             title = (page.title() or final_url).strip()
-            html_lower = (page.content() or "").lower()
+            html_raw = page.content() or ""
             body_text = (page.inner_text("body") or "").strip()
-            combined_lower = html_lower + "\n" + body_text.lower()
-            if any(marker in combined_lower for marker in _CAPTCHA_MARKERS):
+            if _has_captcha_gate(title, body_text, html_raw):
                 raise BrowserToolError(
                     "La página requiere verificación humana/CAPTCHA; operación detenida."
                 )
@@ -258,19 +274,20 @@ class InteractiveBrowserManager:
                     p.wait_for_timeout(700)
                     final_url = p.url or safe_url
                     _validate_public_url(final_url)
-                    html_lower = (p.content() or "").lower()
-                    if any(marker in html_lower for marker in _CAPTCHA_MARKERS):
+                    page_title = (p.title() or final_url).strip()
+                    html_raw = p.content() or ""
+                    body_text = (p.inner_text("body") or "").strip()
+                    if _has_captcha_gate(page_title, body_text, html_raw):
                         raise BrowserToolError(
                             "La página requiere verificación humana/CAPTCHA; operación detenida."
                         )
                     self._active = True
                     self._url = final_url
-                    self._title = (p.title() or final_url).strip()
+                    self._title = page_title
                     self._last_activity = time.time()
                     out = self.status()
                     if kwargs.get("include_text"):
                         max_c = int(kwargs.get("max_chars", 3500))
-                        body_text = (p.inner_text("body") or "").strip()
                         lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in body_text.splitlines()]
                         compact = "\n".join(ln for ln in lines if ln)
                         out["text"] = compact[:max_c]

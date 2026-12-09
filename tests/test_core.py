@@ -1152,6 +1152,53 @@ class TestAssistantCore(unittest.TestCase):
             self.assertFalse(body["result_text"].lstrip().startswith("{"))
             self.assertIn("Resumen claro en español", body["result_text"])
 
+    def test_23_bwrap_isolation_captcha_precision_and_daily_usage(self) -> None:
+        from asistente.browser_tools import _has_captcha_gate
+        from asistente.exec_tools import _bwrap_path, run_sandbox_command
+        from asistente.sandbox import WorkspaceSandbox
+
+        # 1. Precisión del detector de CAPTCHA (evita falso positivo en scripts de Wikipedia)
+        wiki_like_html = '<html><head><script>window.cfg={"extensions":["hcaptcha"]};</script></head><body>Wikipedia</body></html>'
+        self.assertFalse(_has_captcha_gate("Wikipedia", "Bienvenidos a Wikipedia", wiki_like_html))
+        self.assertTrue(_has_captcha_gate("Just a moment...", "Verify you are human", "<html></html>"))
+        self.assertTrue(_has_captcha_gate("Login", "Seguridad", '<div class="cf-turnstile"></div>'))
+
+        # 2. Aislamiento real con bwrap (oculta /home del host y corre en /workspace)
+        sb = WorkspaceSandbox(self.tmp_path / "ws23")
+        if _bwrap_path():
+            res = run_sandbox_command(sb, "pwd && ls /home 2>&1 || true")
+            self.assertTrue(res["isolated"])
+            self.assertIn("/workspace", res["stdout"])
+            self.assertNotIn("roni154", res["stdout"])
+
+        # 3. Contador diario de llamadas y estado bwrap en /v1/health
+        try:
+            from fastapi.testclient import TestClient
+            from asistente.api import create_app
+        except Exception as exc:
+            self.skipTest(f"Dependencia no disponible en este intérprete: {exc}")
+
+        cfg = Settings(
+            db_path=str(self.tmp_path / "p23.db"),
+            workspace_dir=str(self.tmp_path / "ws23_api"),
+            llm_backend="mock",
+        )
+        app = create_app(cfg)
+        with TestClient(app) as client:
+            client.post(
+                "/v1/runs",
+                json={
+                    "user_id": "ronald",
+                    "device_id": "pwa-web",
+                    "client_request_key": "p23-u1",
+                    "text": "hola mundo",
+                },
+            )
+            h = client.get("/v1/health").json()
+            self.assertEqual(h["sandbox_bwrap_available"], bool(_bwrap_path()))
+            self.assertGreaterEqual(h["daily_usage"]["total_calls"], 1)
+            self.assertIn("mock-es-v1", h["daily_usage"]["by_model"])
+
 
 if __name__ == "__main__":
     unittest.main()
